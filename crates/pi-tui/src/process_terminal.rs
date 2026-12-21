@@ -416,7 +416,6 @@ mod tests {
     }
 }
 
-
 #[cfg(test)]
 mod windows_console_mode_tests {
     use super::{ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, virtual_terminal_output_mode};
