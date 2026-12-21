@@ -3,7 +3,7 @@
 
 /// Tools enabled at startup when `defaultTools` does not change them.
 #[cfg(windows)]
-pub const DEFAULT_TOOL_NAMES: &[&str] = &["read", "bash", "powershell", "cmd", "edit", "write"];
+pub const DEFAULT_TOOL_NAMES: &[&str] = &["read", "bash", "edit", "write"];
 #[cfg(not(windows))]
 pub const DEFAULT_TOOL_NAMES: &[&str] = &["read", "bash", "edit", "write"];
 

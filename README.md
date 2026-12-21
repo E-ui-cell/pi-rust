@@ -20,6 +20,13 @@ One binary has these parts:
 
 Website and documentation: [pi-rust.com](https://pi-rust.com).
 
+## Why this downstream fork exists
+
+This fork keeps a Windows 7 x64 build path tuned for the Intel Core 2 Duo baseline. The `win7` branch carries the older-target build configuration, Windows console input/output compatibility work, native CMD support, and CI checks for the target executable and CPU feature baseline. The Windows 7 test report for this fork is from a VxKex environment; it should not be read as a claim that every Windows 7 console host supports the full modern VT colour set.
+
+The fork also adds a native Google Antigravity Code Assist HTTP provider adapted from [Agy Open Astra](https://github.com/E-ui-cell/agy-open-astra). It is deliberately separate from pi-rust's existing `google-antigravity` ACP provider: select `google-antigravity-native` for the direct HTTP route. It automatically reads and refreshes the existing Agy credential at `~/.gemini/antigravity-cli/antigravity-oauth-token`; no second Google login or credential copy is required. The native provider uses Agy Open Astra's four explicit Gemini `BLOCK_NONE` safety thresholds.
+
+
 ## Install
 
 Linux, Android (Termux on arm64 or x86_64), and macOS:

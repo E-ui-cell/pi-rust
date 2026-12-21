@@ -67,9 +67,9 @@ pub struct ToolInfo {
     pub guidelines: &'static [&'static str],
 }
 
-/// Tools enabled at startup. Windows also enables its native PowerShell and CMD backends.
+/// Tools enabled at startup. PowerShell and CMD remain available as opt-in Windows tools.
 #[cfg(windows)]
-pub const DEFAULT_TOOLS: &[&str] = &["read", "bash", "powershell", "cmd", "edit", "write"];
+pub const DEFAULT_TOOLS: &[&str] = &["read", "bash", "edit", "write"];
 #[cfg(not(windows))]
 pub const DEFAULT_TOOLS: &[&str] = &["read", "bash", "edit", "write"];
 /// Every built-in tool; PowerShell and CMD are native Windows backends.

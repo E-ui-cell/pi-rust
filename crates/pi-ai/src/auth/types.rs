@@ -264,6 +264,14 @@ pub trait OAuthAuth: Send + Sync {
     /// Exchange the refresh token. Runs under the credential store lock.
     async fn refresh(&self, credential: &OAuthCredential, cancel: CancellationToken) -> AuthResult<OAuthCredential>;
 
+    /// A credential held by another application, outside pi's auth.json.
+    ///
+    /// Providers may implement this to reuse an existing credential file without
+    /// importing or copying its secrets into pi's credential store.
+    async fn external_credential(&self) -> AuthResult<Option<OAuthCredential>> {
+        Ok(None)
+    }
+
     /// Request auth for a valid credential (may set a per-credential base URL).
     fn to_auth(&self, credential: &OAuthCredential) -> ModelAuth;
 

@@ -43,7 +43,7 @@ fn registry_exposes_all_tools() {
         assert!(tool_info(name).is_some_and(|info| !info.snippet.is_empty()));
     }
     #[cfg(windows)]
-    assert_eq!(DEFAULT_TOOLS, &["read", "bash", "powershell", "cmd", "edit", "write"]);
+    assert_eq!(DEFAULT_TOOLS, &["read", "bash", "edit", "write"]);
     #[cfg(not(windows))]
     assert_eq!(DEFAULT_TOOLS, &["read", "bash", "edit", "write"]);
     assert_eq!(create_tools(DEFAULT_TOOLS, dir.path()).unwrap().len(), DEFAULT_TOOLS.len());

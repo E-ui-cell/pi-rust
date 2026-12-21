@@ -41,6 +41,49 @@ impl OAuthAuth for CountingOAuth {
     }
 }
 
+struct ExternalCredentialOAuth;
+
+#[async_trait]
+impl OAuthAuth for ExternalCredentialOAuth {
+    fn name(&self) -> &str {
+        "External Google OAuth"
+    }
+
+    async fn login(
+        &self,
+        _interaction: &dyn AuthInteraction,
+        _options: &LoginOptions,
+        _cancel: CancellationToken,
+    ) -> AuthResult<OAuthCredential> {
+        Err(AuthError::Cancelled)
+    }
+
+    async fn external_credential(&self) -> AuthResult<Option<OAuthCredential>> {
+        Ok(Some(OAuthCredential {
+            refresh: "external-refresh".into(),
+            access: "external-access".into(),
+            expires: now_ms() + 3_600_000,
+            ..Default::default()
+        }))
+    }
+
+    async fn refresh(
+        &self,
+        credential: &OAuthCredential,
+        _cancel: CancellationToken,
+    ) -> AuthResult<OAuthCredential> {
+        Ok(OAuthCredential {
+            access: "refreshed-external-access".into(),
+            expires: now_ms() + 3_600_000,
+            ..credential.clone()
+        })
+    }
+
+    fn to_auth(&self, credential: &OAuthCredential) -> ModelAuth {
+        ModelAuth { api_key: Some(credential.access.clone()), ..ModelAuth::default() }
+    }
+}
+
 fn store(entries: Vec<(&str, Credential)>) -> Arc<dyn CredentialStore> {
     Arc::new(InMemoryCredentialStore::new(
         entries.into_iter().map(|(id, credential)| (id.to_string(), credential)).collect(),
@@ -65,6 +108,31 @@ fn lookup(pairs: &'static [(&'static str, &'static str)]) -> Arc<dyn EnvLookup> 
 
 async fn api_key(resolver: &AuthResolver, provider: &str, overrides: &AuthOverrides) -> Option<String> {
     resolver.resolve(provider, overrides).await.unwrap().and_then(|resolved| resolved.auth.api_key)
+}
+
+#[tokio::test]
+async fn external_oauth_credentials_are_discovered_without_copying_to_auth_json() {
+    let credentials = store(vec![]);
+    let resolver = AuthResolver::new(
+        credentials.clone(),
+        Arc::new(|provider| {
+            (provider == "external-google")
+                .then(|| Arc::new(ExternalCredentialOAuth) as Arc<dyn OAuthAuth>)
+        }),
+    );
+
+    let resolved = resolver
+        .resolve("external-google", &AuthOverrides::default())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(resolved.auth.api_key.as_deref(), Some("external-access"));
+    assert_eq!(resolved.source.as_deref(), Some("external OAuth credential"));
+    assert!(credentials.read("external-google").await.unwrap().is_none());
+
+    let check = resolver.check("external-google").await.unwrap().unwrap();
+    assert_eq!(check.auth_type, AuthType::OAuth);
+    assert_eq!(check.source, "external OAuth credential");
 }
 
 #[tokio::test]

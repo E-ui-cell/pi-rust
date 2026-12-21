@@ -7,6 +7,7 @@ use crate::auth::OAuthAuth;
 
 mod anthropic;
 mod antigravity_acp;
+mod antigravity_native;
 mod browser;
 mod callback_server;
 mod cursor;
@@ -33,6 +34,7 @@ mod tests;
 
 pub use anthropic::AnthropicOAuth;
 pub use antigravity_acp::{ANTIGRAVITY_ACP_MARKER, AntigravityAcpOAuth};
+pub use antigravity_native::AntigravityNativeOAuth;
 pub use browser::{browser_command, open_browser};
 pub use callback_server::{
     CallbackOrManual, CallbackServer, CallbackServerOptions, CompleteFn, start_callback_server,
@@ -74,6 +76,7 @@ pub const BUILTIN_OAUTH_PROVIDER_IDS: &[&str] = &[
     "xai",
     "cursor",
     "google-antigravity",
+    "google-antigravity-native",
 ];
 
 /// A Radius login for a configured gateway, as upstream's `createRadiusOAuth({ name, gateway })`.
@@ -96,6 +99,7 @@ pub fn builtin_oauth(provider_id: &str) -> Option<Arc<dyn OAuthAuth>> {
         "xai" => Arc::new(XaiOAuth::default()),
         "cursor" => Arc::new(CursorOAuth::default()),
         "google-antigravity" => Arc::new(AntigravityAcpOAuth),
+        "google-antigravity-native" => Arc::new(AntigravityNativeOAuth),
         _ => return None,
     };
     Some(oauth)

@@ -2,7 +2,7 @@
 //! Gemini API wire protocol of `@google/genai`. Shared request and stream code also serves Vertex.
 
 pub(crate) mod convert;
-mod stream;
+pub(crate) mod stream;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -184,6 +184,32 @@ pub(crate) fn spawn_google<P>(
 where
     P: Future<Output = Result<HttpRequest, String>> + Send + 'static,
 {
+    spawn_google_inner(model, options, label, prepare, false)
+}
+
+/// Antigravity streams wrap the standard Gemini response in a `response` envelope.
+pub(crate) fn spawn_antigravity_stream<P>(
+    model: &Model,
+    options: StreamOptions,
+    label: &'static str,
+    prepare: P,
+) -> AssistantMessageEventStream
+where
+    P: Future<Output = Result<HttpRequest, String>> + Send + 'static,
+{
+    spawn_google_inner(model, options, label, prepare, true)
+}
+
+fn spawn_google_inner<P>(
+    model: &Model,
+    options: StreamOptions,
+    label: &'static str,
+    prepare: P,
+    antigravity_envelope: bool,
+) -> AssistantMessageEventStream
+where
+    P: Future<Output = Result<HttpRequest, String>> + Send + 'static,
+{
     let (sender, stream) = event_channel();
     let model = model.clone();
     stream.with_producer(async move {
@@ -192,7 +218,7 @@ where
         let result = tokio::select! {
             biased;
             _ = cancel.cancelled() => Err(String::new()),
-            result = run(&mut out, &model, &options, label, prepare) => result,
+            result = run(&mut out, &model, &options, label, prepare, antigravity_envelope) => result,
         };
         match result {
             _ if cancel.is_cancelled() => out.finish(StopReason::Aborted, Some("Request was aborted".into())),
@@ -208,6 +234,7 @@ async fn run<P>(
     options: &StreamOptions,
     label: &'static str,
     prepare: P,
+    antigravity_envelope: bool,
 ) -> Result<StopReason, String>
 where
     P: Future<Output = Result<HttpRequest, String>>,
@@ -227,7 +254,35 @@ where
         }
         let chunk: Value =
             serde_json::from_str(data).map_err(|error| format!("exception parsing stream chunk {data}. {error}"))?;
+        let chunk = if antigravity_envelope { normalize_antigravity_chunk(chunk) } else { chunk };
         handler.chunk(out, model, &chunk)?;
     }
     handler.end(out)
+}
+
+/// Convert Antigravity's `{"response": GenerateContentResponse}` SSE frame to
+/// the regular Gemini frame. Preserve top-level errors and trace IDs for diagnostics.
+fn normalize_antigravity_chunk(chunk: Value) -> Value {
+    let Some(response) = chunk.get("response").and_then(Value::as_object) else {
+        return chunk;
+    };
+    let mut normalized = Value::Object(response.clone());
+    for field in ["usageMetadata", "responseId"] {
+        if normalized.get(field).is_none()
+            && let Some(value) = chunk.get(field)
+        {
+            normalized[field] = value.clone();
+        }
+    }
+    if normalized.get("responseId").is_none()
+        && let Some(trace_id) = chunk.get("traceId")
+    {
+        normalized["responseId"] = trace_id.clone();
+    }
+    if normalized.get("error").is_none()
+        && let Some(error) = chunk.get("error")
+    {
+        normalized["error"] = error.clone();
+    }
+    normalized
 }

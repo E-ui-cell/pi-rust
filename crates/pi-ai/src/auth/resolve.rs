@@ -210,8 +210,21 @@ impl AuthResolver {
                 self.resolve_api_key(provider_id, &config, Some(&credential), overrides.env.as_ref())
             }
             Some(_) => Ok(None),
-            None if api_key_auth => self.resolve_api_key(provider_id, &config, None, overrides.env.as_ref()),
-            None => Ok(None),
+            None => {
+                if let Some(oauth) = self.oauth(provider_id)
+                    && let Some(credential) = oauth.external_credential().await?
+                {
+                    return self
+                        .resolve_external_oauth(provider_id, &config, oauth, credential, overrides)
+                        .await
+                        .map(Some);
+                }
+                if api_key_auth {
+                    self.resolve_api_key(provider_id, &config, None, overrides.env.as_ref())
+                } else {
+                    Ok(None)
+                }
+            }
         }
     }
 
@@ -320,6 +333,32 @@ impl AuthResolver {
         Ok(Some(ResolvedAuth { auth, env: None, source: Some("OAuth".into()) }))
     }
 
+    /// Resolve a credential owned by another application. Unlike stored OAuth, refreshes
+    /// are delegated to the provider and are not written to pi's auth.json.
+    async fn resolve_external_oauth(
+        &self,
+        provider_id: &str,
+        config: &ProviderAuthConfig,
+        oauth: Arc<dyn OAuthAuth>,
+        mut credential: OAuthCredential,
+        overrides: &AuthOverrides,
+    ) -> AuthResult<ResolvedAuth> {
+        let minimum = DEFAULT_OAUTH_MIN_VALIDITY_MS.max(overrides.min_oauth_validity_ms.unwrap_or(0));
+        if credential.expires_within(now_ms(), minimum) {
+            credential = oauth.refresh(&credential, CancellationToken::new()).await?;
+            if credential.expires_within(now_ms(), minimum) {
+                return Err(AuthError::other(format!(
+                    "External OAuth refresh returned a token that expires too soon for {provider_id}"
+                )));
+            }
+        }
+        let mut auth = oauth.to_auth_async(&credential).await?;
+        let env: Option<ProviderEnv> =
+            credential.extra.get("env").and_then(|env| serde_json::from_value(env.clone()).ok());
+        self.apply_config_headers(provider_id, config, &mut auth, env.as_ref().or(overrides.env.as_ref()))?;
+        Ok(ResolvedAuth { auth, env, source: Some("external OAuth credential".into()) })
+    }
+
     /// Whether `provider_id` has usable auth. Does not run `models.json` commands or refresh tokens.
     pub async fn check(&self, provider_id: &str) -> AuthResult<Option<AuthCheck>> {
         let config = self.config(provider_id);
@@ -329,6 +368,12 @@ impl AuthResolver {
             return Ok(self
                 .oauth(provider_id)
                 .map(|_| AuthCheck { auth_type: AuthType::OAuth, source: "OAuth".into() }));
+        }
+        if credential.is_none()
+            && let Some(oauth) = self.oauth(provider_id)
+            && oauth.external_credential().await?.is_some()
+        {
+            return Ok(Some(AuthCheck { auth_type: AuthType::OAuth, source: "external OAuth credential".into() }));
         }
         if !self.has_api_key_auth(provider_id, &config) {
             return Ok(None);
