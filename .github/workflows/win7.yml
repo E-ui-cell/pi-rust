@@ -1,4 +1,4 @@
-name: Windows 7 build
+name: Windows 7 Core 2 Duo build
 
 on:
   push:
@@ -40,7 +40,11 @@ jobs:
       - name: Test Windows Console compatibility helpers
         run: cargo +nightly test --locked -p pi-tui --lib windows_
 
-      - name: Build the Pi CLI for the Windows 7 baseline
+      - name: Build the Pi CLI for Windows 7 and Core 2 Duo
+        env:
+          # T7250 is a Merom/Core 2 CPU: SSSE3 is supported, SSE4.x and AVX are not.
+          # Static CRT avoids requiring a matching MSVC runtime on the old machine.
+          RUSTFLAGS: -C target-cpu=core2 -C target-feature=+crt-static
         run: >-
           cargo +nightly build
           -Z build-std=std
@@ -50,10 +54,42 @@ jobs:
           --package pi-coding-agent
           --bin pi
 
-      # This is a cross-build on a modern Windows runner, not a Windows 7 runtime test.
-      - name: Upload Windows 7 executable
+      - uses: ilammy/msvc-dev-cmd@v1
+
+      - name: Audit Windows imports and instruction set
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE 'target/x86_64-win7-windows-msvc/release/pi.exe'
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+            throw "Windows 7 executable not found: $exe"
+          }
+
+          $imports = & dumpbin.exe /imports $exe 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) {
+            throw "dumpbin /imports failed: $imports"
+          }
+          if ($imports -match '(?i)bcryptprimitives\.dll|ProcessPrng') {
+            throw "The executable imports a Windows 8+ ProcessPrng dependency."
+          }
+          Write-Host 'Import audit passed: no bcryptprimitives.dll / ProcessPrng import.'
+
+          # Dump disassembly to a file to avoid retaining the entire listing in PowerShell memory.
+          $listing = Join-Path $env:RUNNER_TEMP 'pi-win7-core2.disasm.txt'
+          & dumpbin.exe /disasm $exe 2>&1 | Out-File -LiteralPath $listing -Encoding ascii
+          if ($LASTEXITCODE -ne 0) {
+            throw "dumpbin /disasm failed. See $listing"
+          }
+          $avx = Select-String -Path $listing -Pattern '\b(vzeroupper|vzeroall|vmov[a-z0-9]*|vadd[a-z0-9]*|vsub[a-z0-9]*|vmul[a-z0-9]*|vdiv[a-z0-9]*|vand[a-z0-9]*|vor[a-z0-9]*|vxor[a-z0-9]*|vblend[a-z0-9]*|vshuf[a-z0-9]*|vperm[a-z0-9]*|vfm[a-z0-9]*|vfnm[a-z0-9]*|vgather[a-z0-9]*|vscatter[a-z0-9]*)\b'
+          if ($avx) {
+            $avx | Select-Object -First 20 | ForEach-Object { Write-Host $_.Line }
+            throw 'AVX-family instructions found in the executable.'
+          }
+          Write-Host 'Instruction audit passed: no common AVX-family instructions found.'
+
+      # The artifact is a cross-build, not proof of runtime behavior on a Win7 console.
+      - name: Upload Windows 7 Core 2 Duo executable
         uses: actions/upload-artifact@v4
         with:
-          name: pi-win7-x86_64-msvc
+          name: pi-win7-core2
           if-no-files-found: error
           path: target/x86_64-win7-windows-msvc/release/pi.exe
