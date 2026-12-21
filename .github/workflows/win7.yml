@@ -28,11 +28,17 @@ jobs:
       # Build the standard library from rust-src with nightly build-std.
       - uses: dtolnay/rust-toolchain@nightly
         with:
-          components: rust-src
+          components: rust-src, rustfmt
+
+      - name: Check Rust formatting
+        run: cargo +nightly fmt --all -- --check
 
       - uses: Swatinem/rust-cache@v2
         with:
           key: win7-x86_64
+
+      - name: Test Windows Console compatibility helpers
+        run: cargo +nightly test --locked -p pi-tui --lib windows_
 
       - name: Build the Pi CLI for the Windows 7 baseline
         run: >-
