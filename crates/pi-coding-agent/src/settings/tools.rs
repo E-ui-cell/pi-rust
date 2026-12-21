@@ -2,6 +2,9 @@
 //! (upstream `settings-manager.ts` helpers): plain names, `*` patterns, and `+name`/`-name` deltas.
 
 /// Tools enabled at startup when `defaultTools` does not change them.
+#[cfg(windows)]
+pub const DEFAULT_TOOL_NAMES: &[&str] = &["read", "bash", "powershell", "cmd", "edit", "write"];
+#[cfg(not(windows))]
 pub const DEFAULT_TOOL_NAMES: &[&str] = &["read", "bash", "edit", "write"];
 
 /// Whether an entry is a `+name` or `-name` modifier.
@@ -138,6 +141,12 @@ mod tests {
 
     #[test]
     fn modifiers_and_merging_follow_upstream() {
+        #[cfg(windows)]
+        assert_eq!(
+            resolve_default_tools(&list(&["+grep", "-bash"])),
+            ["read", "powershell", "cmd", "edit", "write", "grep"]
+        );
+        #[cfg(not(windows))]
         assert_eq!(resolve_default_tools(&list(&["+grep", "-bash"])), ["read", "edit", "write", "grep"]);
         assert_eq!(resolve_default_tools(&list(&["read", "+ls"])), ["read", "ls"]);
         assert!(resolve_default_tools(&[]).is_empty());
@@ -153,8 +162,20 @@ mod tests {
     #[test]
     fn selection_applies_patterns_exclusions_and_no_tools() {
         let defaults = list(DEFAULT_TOOL_NAMES);
-        let available = ["read", "bash", "edit", "write", "grep", "find", "ls"];
+        let available = ["read", "bash", "powershell", "cmd", "edit", "write", "grep", "find", "ls"];
+        #[cfg(windows)]
+        assert_eq!(
+            select_tools(&defaults, None, &list(&["b*"]), false, &available),
+            ["read", "powershell", "cmd", "edit", "write"]
+        );
+        #[cfg(not(windows))]
         assert_eq!(select_tools(&defaults, None, &list(&["b*"]), false, &available), ["read", "edit", "write"]);
+        #[cfg(windows)]
+        assert_eq!(
+            select_tools(&defaults, Some(&list(&["*e*"])), &[], false, &available),
+            ["read", "powershell", "edit", "write", "grep"]
+        );
+        #[cfg(not(windows))]
         assert_eq!(
             select_tools(&defaults, Some(&list(&["*e*"])), &[], false, &available),
             ["read", "edit", "write", "grep"]

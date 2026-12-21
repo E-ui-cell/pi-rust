@@ -181,9 +181,8 @@ fn bash_shell_config(shell: &str, lookup: &dyn ShellLookup) -> ShellConfig {
     }
 }
 
-/// Bash `shellPath` when given, then Git Bash discovered from `git.exe` on `PATH`,
-/// known Git for Windows locations, and `bash.exe` on `PATH` on Windows; `/bin/bash`,
-/// `bash` on `PATH`, and `sh` elsewhere.
+/// Bash `shellPath` when given, then Git Bash discovered from `git.exe` on `PATH`, known
+/// Git for Windows locations, and `bash.exe` on `PATH` on Windows; `/bin/bash`, `bash` on
 pub fn resolve_shell_config(
     custom_shell_path: Option<&str>,
     platform: ShellPlatform,
