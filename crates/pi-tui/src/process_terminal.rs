@@ -192,6 +192,7 @@ impl ProcessTerminal {
 #[cfg(windows)]
 fn enable_windows_console_modes() {
     use crossterm_winapi::{ConsoleMode, Handle};
+    const ENABLE_PROCESSED_OUTPUT: u32 = 0x0001;
     const ENABLE_WINDOW_INPUT: u32 = 0x0008;
     const ENABLE_VIRTUAL_TERMINAL_INPUT: u32 = 0x0200;
     const ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x0004;
@@ -203,7 +204,8 @@ fn enable_windows_console_modes() {
     if let Ok(mode) = Handle::current_out_handle().map(ConsoleMode::from)
         && let Ok(current) = mode.mode()
     {
-        let _ = mode.set_mode(current | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+        // Microsoft requires processed output to be enabled for VT sequences to be parsed.
+        let _ = mode.set_mode(current | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
     }
 }
 
