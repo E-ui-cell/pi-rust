@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use serde_json::{Value, json};
 
-use super::{MODEL_LIST_TIMEOUT, ModelListContext, Personalized};
+use super::{AccountModelList, MODEL_LIST_TIMEOUT, ModelListContext, Personalized};
 use crate::providers::antigravity_acp::with_levels;
 use crate::types::Model;
 
@@ -48,7 +48,7 @@ fn project_hint() -> Option<String> {
         })
 }
 
-fn headers(context: &ModelListContext, token: &str) -> Vec<(&'static str, String)> {
+fn headers(token: &str) -> Vec<(&'static str, String)> {
     let user_agent = format!(
         "antigravity/hub/2.17.0 (aidev_client; os_type={}; arch={}; cl=986210228)",
         std::env::consts::OS,
@@ -62,9 +62,6 @@ fn headers(context: &ModelListContext, token: &str) -> Vec<(&'static str, String
         ("x-goog-api-client", API_CLIENT.to_string()),
         ("client-metadata", CLIENT_METADATA.to_string()),
     ];
-    if let Some(agent) = context.user_agent.as_ref().filter(|value| !value.is_empty()) {
-        result.push(("x-pi-user-agent", agent.clone()));
-    }
     result
 }
 
@@ -78,7 +75,7 @@ async fn code_assist_post(
 ) -> Result<Option<Value>, String> {
     let url = format!("{endpoint}:{method}");
     let mut request = context.client.post(&url);
-    for (name, value) in headers(context, token) {
+    for (name, value) in headers(token) {
         request = request.header(name, value);
     }
     request = request.json(&body);
@@ -180,7 +177,7 @@ fn listed_model(value: &Value, map_key: Option<&str>) -> Option<ListedModel> {
     if let Some(text) = value.as_str() {
         let id = map_key.map(str::to_string).or_else(|| normalize_model_id(text))?;
         return Some(ListedModel {
-            name: map_key.filter(|_| *text != map_key.unwrap_or_default()).map(|_| text.to_string()),
+            name: map_key.filter(|_| text != map_key.unwrap_or_default()).map(|_| text.to_string()),
             id,
             ..ListedModel::default()
         });
