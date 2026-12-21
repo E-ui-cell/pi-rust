@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::{MODEL_LIST_TIMEOUT, ModelListContext, Personalized};
 use crate::providers::antigravity_acp::with_levels;
 use crate::providers::antigravity_native::{
-    API_CLIENT, CLIENT_METADATA, antigravity_user_agent, cached_code_assist_project, cached_search_model_ids,
+    API_CLIENT, CLIENT_METADATA, antigravity_user_agent, cached_code_assist_project,
     remember_code_assist_project, remember_search_model_ids, web_search_model_ids,
 };
 use crate::types::Model;
@@ -209,7 +209,7 @@ fn decode_catalog(value: &Value) -> Result<Vec<ListedModel>, String> {
         }
         let mut seen = HashSet::new();
         result.retain(|model| seen.insert(model.id.clone()));
-        result.sort_by(|left, right| left.id.to_ascii_lowercase().cmp(&right.id.to_ascii_lowercase()));
+        result.sort_by_key(|model| model.id.to_ascii_lowercase());
         if !result.is_empty() {
             return Ok(result);
         }
@@ -324,6 +324,7 @@ pub(crate) async fn personalize_antigravity_native_catalog(
 mod tests {
     use super::super::AccountModelList;
     use super::*;
+    use crate::providers::antigravity_native::cached_search_model_ids;
     use crate::providers::http_mock::{Reply, RouteServer};
 
     fn native_catalog() -> Vec<Model> {

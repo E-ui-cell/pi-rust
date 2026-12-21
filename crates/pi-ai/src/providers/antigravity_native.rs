@@ -676,7 +676,7 @@ async fn google_search_with_env(
         });
         let request = HttpRequest {
             url: format!("{endpoint}:generateContent"),
-            headers: antigravity_headers(&token, "application/json", "application/json", &model, &options),
+            headers: antigravity_headers(token, "application/json", "application/json", &model, &options),
             body: envelope,
         };
 
@@ -803,7 +803,7 @@ mod stream_tests {
                 }
             }
         });
-        let server = MockServer::sequence(vec![
+        let mut server = MockServer::sequence(vec![
             MockResponse::json(&json!({"cloudaicompanionProject": "consumer-project"})),
             MockResponse::Sse(vec![frame(None, &wrapped)]),
         ])
@@ -953,7 +953,7 @@ mod google_search_tests {
         assert_eq!(search.headers["content-type"], "application/json");
         assert_eq!(search.headers["accept"], "application/json");
         assert_eq!(search.headers["authorization"], "Bearer test-antigravity-token");
-        let envelope = search.body;
+        let envelope = &search.body;
         assert_eq!(envelope["project"], "consumer-project");
         assert_eq!(envelope["model"], selected);
         assert_eq!(envelope["requestType"], "agent");
