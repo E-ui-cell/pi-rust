@@ -345,6 +345,7 @@ jobs:
           TAG: ${{ needs.plan.outputs.tag }}
         run: |
           $name = "pi-$env:TAG-x86_64-win7-windows-msvc"
+          New-Item -ItemType Directory -Force -Path 'dist' | Out-Null
           $bundle = Join-Path 'dist' $name
           New-Item -ItemType Directory -Force -Path $bundle | Out-Null
 
@@ -361,7 +362,7 @@ jobs:
             'crates/pi-mcp/src/oauth/LICENSE-mcp-typescript-sdk',
             'crates/pi-coding-agent/src/extensions/js/LICENSE-chalk',
             'crates/pi-coding-agent/src/extensions/js/LICENSE-proper-lockfile',
-            'crates/pi-coding-agent/src/extensions/js/LICENSE-signal-exit',
+            'crates/pi-coding-agent/src/extensions/js/LICENSE-signal-exit'
           )
           foreach ($file in $files) {
             Copy-Item -LiteralPath $file -Destination $bundle
