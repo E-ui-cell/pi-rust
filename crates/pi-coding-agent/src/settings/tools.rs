@@ -162,7 +162,10 @@ mod tests {
     #[test]
     fn selection_applies_patterns_exclusions_and_no_tools() {
         let defaults = list(DEFAULT_TOOL_NAMES);
+        #[cfg(windows)]
         let available = ["read", "bash", "powershell", "cmd", "edit", "write", "grep", "find", "ls"];
+        #[cfg(not(windows))]
+        let available = ["read", "bash", "edit", "write", "grep", "find", "ls"];
         #[cfg(windows)]
         assert_eq!(
             select_tools(&defaults, None, &list(&["b*"]), false, &available),
