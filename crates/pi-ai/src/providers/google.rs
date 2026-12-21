@@ -184,11 +184,11 @@ pub(crate) fn spawn_google<P>(
 where
     P: Future<Output = Result<HttpRequest, String>> + Send + 'static,
 {
-    spawn_google_inner(model, options, label, prepare, false)
+    spawn_google_inner(model, options, label, prepare, false, false)
 }
 
-/// Antigravity streams wrap the standard Gemini response in a `response` envelope.
-pub(crate) fn spawn_antigravity_stream<P>(
+/// Antigravity's Code Assist `generateContent` returns one wrapped Gemini response.
+pub(crate) fn spawn_antigravity_completion<P>(
     model: &Model,
     options: StreamOptions,
     label: &'static str,
@@ -197,7 +197,7 @@ pub(crate) fn spawn_antigravity_stream<P>(
 where
     P: Future<Output = Result<HttpRequest, String>> + Send + 'static,
 {
-    spawn_google_inner(model, options, label, prepare, true)
+    spawn_google_inner(model, options, label, prepare, true, true)
 }
 
 fn spawn_google_inner<P>(
@@ -206,6 +206,7 @@ fn spawn_google_inner<P>(
     label: &'static str,
     prepare: P,
     antigravity_envelope: bool,
+    one_shot_response: bool,
 ) -> AssistantMessageEventStream
 where
     P: Future<Output = Result<HttpRequest, String>> + Send + 'static,
@@ -218,7 +219,7 @@ where
         let result = tokio::select! {
             biased;
             _ = cancel.cancelled() => Err(String::new()),
-            result = run(&mut out, &model, &options, label, prepare, antigravity_envelope) => result,
+            result = run(&mut out, &model, &options, label, prepare, antigravity_envelope, one_shot_response) => result,
         };
         match result {
             _ if cancel.is_cancelled() => out.finish(StopReason::Aborted, Some("Request was aborted".into())),
@@ -235,6 +236,7 @@ async fn run<P>(
     label: &'static str,
     prepare: P,
     antigravity_envelope: bool,
+    one_shot_response: bool,
 ) -> Result<StopReason, String>
 where
     P: Future<Output = Result<HttpRequest, String>>,
@@ -245,23 +247,34 @@ where
     let response = send(&request, model, options, &config).await.map_err(google_error)?;
     out.start();
     let mut handler = GoogleStream::new(label);
-    let mut events = std::pin::pin!(hooked_events(response, model, options));
-    while let Some(event) = events.next().await {
-        let event = event?;
-        let data = event.data.trim();
-        if data.is_empty() {
-            continue;
+    if one_shot_response {
+        let raw = response.text().await.map_err(|error| format!("Read {label} response body: {error}"))?;
+        let chunk: Value = serde_json::from_str(&raw)
+            .map_err(|error| format!("exception parsing {label} response {raw}. {error}"))?;
+        if let Some(hook) = &options.on_provider_stream_event {
+            hook(&chunk, model);
         }
-        let chunk: Value =
-            serde_json::from_str(data).map_err(|error| format!("exception parsing stream chunk {data}. {error}"))?;
         let chunk = if antigravity_envelope { normalize_antigravity_chunk(chunk) } else { chunk };
         handler.chunk(out, model, &chunk)?;
+    } else {
+        let mut events = std::pin::pin!(hooked_events(response, model, options));
+        while let Some(event) = events.next().await {
+            let event = event?;
+            let data = event.data.trim();
+            if data.is_empty() {
+                continue;
+            }
+            let chunk: Value =
+                serde_json::from_str(data).map_err(|error| format!("exception parsing stream chunk {data}. {error}"))?;
+            let chunk = if antigravity_envelope { normalize_antigravity_chunk(chunk) } else { chunk };
+            handler.chunk(out, model, &chunk)?;
+        }
     }
     handler.end(out)
 }
 
-/// Convert Antigravity's `{"response": GenerateContentResponse}` SSE frame to
-/// the regular Gemini frame. Preserve top-level errors and trace IDs for diagnostics.
+/// Convert Antigravity's `{"response": GenerateContentResponse}` JSON response to
+/// the regular Gemini response. Preserve top-level errors and trace IDs for diagnostics.
 fn normalize_antigravity_chunk(chunk: Value) -> Value {
     let Some(response) = chunk.get("response").and_then(Value::as_object) else {
         return chunk;

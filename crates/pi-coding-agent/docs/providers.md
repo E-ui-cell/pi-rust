@@ -45,7 +45,7 @@ To log in to Google Antigravity:
 
 `google-antigravity-native` is a separate native provider for Google's Antigravity Code Assist API. It does not start or depend on the Antigravity ACP server used by `google-antigravity`.
 
-Its model definitions use `api: "google-generative-ai"` and `provider: "google-antigravity-native"`. The API family identifies the Google model format; the unique provider ID selects Antigravity's Code Assist transport at `/v1internal:loadCodeAssist` and `/v1internal:streamGenerateContent`. It does not call the Gemini Developer API's `/v1internal/models/{id}:streamGenerateContent` route.
+Its model definitions use `api: "google-generative-ai"` and `provider: "google-antigravity-native"`. The API family identifies the Google model format; the unique provider ID selects Antigravity's Code Assist transport at `/v1internal:loadCodeAssist` and `/v1internal:generateContent`. It does not call the Gemini Developer API's `/v1internal/models/{id}:streamGenerateContent` route.
 
 When Agy Open Astra is already signed in, pi discovers its existing OAuth token automatically at `~/.gemini/antigravity-cli/antigravity-oauth-token` (on Windows: `%USERPROFILE%\.gemini\antigravity-cli\antigravity-oauth-token`). pi refreshes an expiring token in that same file; it does not copy the credential into pi's `auth.json` or require a second Google sign-in.
 

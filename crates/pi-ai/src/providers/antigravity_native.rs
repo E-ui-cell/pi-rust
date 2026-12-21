@@ -69,16 +69,16 @@ impl ApiProvider for AntigravityNative {
                     "userAgent": "antigravity",
                     "requestType": "agent"
                 });
-                let url = format!("{endpoint}:streamGenerateContent?alt=sse");
+                let url = format!("{endpoint}:generateContent");
                 Ok(HttpRequest {
                     url,
-                    headers: antigravity_headers(&token, "text/event-stream", &model, &options),
+                    headers: antigravity_headers(&token, "application/json", &model, &options),
                     body: envelope,
                 })
             }
         };
 
-        google::spawn_antigravity_stream(model, options, "Antigravity", prepare)
+        google::spawn_antigravity_completion(model, options, "Antigravity", prepare)
     }
 }
 
@@ -240,7 +240,7 @@ mod tests {
 mod stream_tests {
     use super::*;
     use crate::providers::mock_http::{MockHttp, Reply};
-    use crate::providers::mock_server::{collect, frame};
+    use crate::providers::mock_server::collect;
     use crate::types::{Message, StopReason};
 
     #[tokio::test]
@@ -261,7 +261,7 @@ mod stream_tests {
         });
         let server = MockHttp::start(vec![
             Reply::json(200, &json!({"cloudaicompanionProject": "consumer-project"})),
-            Reply::sse(vec![frame(None, &wrapped)]),
+            Reply::json(200, &wrapped),
         ])
         .await;
         let model = Model {
@@ -307,8 +307,8 @@ mod stream_tests {
         assert_eq!(load.json()["metadata"]["ideType"], "ANTIGRAVITY");
 
         let generation = server.request(1);
-        assert_eq!(generation.path, "/v1internal:streamGenerateContent?alt=sse");
-        assert_eq!(generation.headers["accept"], "text/event-stream");
+        assert_eq!(generation.path, "/v1internal:generateContent");
+        assert_eq!(generation.headers["accept"], "application/json");
         assert_eq!(generation.headers["client-metadata"], CLIENT_METADATA);
         let envelope = generation.json();
         assert_eq!(envelope["project"], "consumer-project");

@@ -33,13 +33,7 @@ fn endpoint(context: &ModelListContext, catalog: &[Model]) -> String {
     let configured = ["CLOUD_CODE_URL", "AGY_CLOUD_CODE_URL", "CODE_ASSIST_ENDPOINT"]
         .iter()
         .find_map(|name| std::env::var(name).ok().filter(|value| !value.trim().is_empty()))
-        .or_else(|| {
-            context
-                .base_url
-                .as_deref()
-                .filter(|value| !value.trim().is_empty())
-                .map(str::to_string)
-        })
+        .or_else(|| context.base_url.as_deref().filter(|value| !value.trim().is_empty()).map(str::to_string))
         .or_else(|| {
             catalog
                 .iter()
