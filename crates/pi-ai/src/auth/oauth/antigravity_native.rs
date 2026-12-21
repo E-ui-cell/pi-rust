@@ -29,7 +29,7 @@ pub struct AntigravityNativeOAuth;
 #[async_trait]
 impl OAuthAuth for AntigravityNativeOAuth {
     fn name(&self) -> &str {
-        "Google Antigravity (native HTTP)"
+        "Google Antigravity (native)"
     }
 
     fn is_subscription(&self) -> bool {

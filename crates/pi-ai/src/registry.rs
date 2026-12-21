@@ -195,8 +195,10 @@ static REGISTRY: LazyLock<Registry> = LazyLock::new(|| {
     providers.insert("mistral-conversations".into(), Arc::new(providers::mistral::MistralConversations));
     providers.insert("pi-messages".into(), Arc::new(providers::pi_messages::PiMessages));
     providers.insert("antigravity-acp".into(), Arc::new(providers::antigravity_acp::AntigravityAcp));
-    providers
-        .insert(providers::antigravity_native::API.into(), Arc::new(providers::antigravity_native::AntigravityNative));
+    providers.insert(
+        providers::antigravity_native::INTERNAL_API.into(),
+        Arc::new(providers::antigravity_native::AntigravityNative),
+    );
     providers.insert(providers::acp::API.into(), Arc::new(providers::acp::Acp));
     providers.insert("cursor-agent".into(), Arc::new(providers::cursor::CursorAgent));
     providers
@@ -218,6 +220,20 @@ pub fn api_provider(api: &str) -> Option<Arc<dyn ApiProvider>> {
     REGISTRY.read().unwrap_or_else(|poisoned| poisoned.into_inner()).get(api).cloned()
 }
 
+/// The native Antigravity transport is selected by its unique provider identity, even though
+/// its model-store entries use `api: "google-generative-ai"`. Ordinary Google models continue
+/// to use the Gemini Developer API implementation.
+fn provider_for_model(model: &Model) -> Option<Arc<dyn ApiProvider>> {
+    if model.provider == providers::antigravity_native::PROVIDER
+        && (model.api == providers::antigravity_native::API
+            || model.api == providers::antigravity_native::LEGACY_API)
+    {
+        api_provider(providers::antigravity_native::INTERNAL_API)
+    } else {
+        api_provider(&model.api)
+    }
+}
+
 /// Stream a response from the provider registered for `model.api`, inside a `pi.ai.request` span under
 /// `options.telemetry`.
 pub fn stream(model: &Model, context: &Context, options: StreamOptions) -> AssistantMessageEventStream {
@@ -226,7 +242,7 @@ pub fn stream(model: &Model, context: &Context, options: StreamOptions) -> Assis
 }
 
 fn dispatch_stream(model: &Model, context: &Context, mut options: StreamOptions) -> AssistantMessageEventStream {
-    let Some(provider) = api_provider(&model.api) else {
+    let Some(provider) = provider_for_model(model) else {
         return error_stream(model, StopReason::Error, format!("No provider registered for API: {}", model.api));
     };
     if options.api_key.is_none() {
@@ -259,7 +275,7 @@ fn deferred_provider(model: &Model, options: &mut DeferredOptions) -> Result<Arc
     if options.request.api_key.is_none() {
         options.request.api_key = get_env_api_key(&model.provider);
     }
-    api_provider(&model.api).ok_or_else(|| format!("No provider registered for API: {}", model.api))
+    provider_for_model(model).ok_or_else(|| format!("No provider registered for API: {}", model.api))
 }
 
 /// Stream the continuation of a deferred response, inside a `pi.ai.poll` span under `options.request.telemetry`.
@@ -298,4 +314,34 @@ pub async fn complete(model: &Model, context: &Context, options: StreamOptions) 
 /// Shared pooled HTTP client for providers; proxies and idle timeouts follow [`crate::http`].
 pub fn http_client() -> reqwest::Client {
     crate::http::shared_client()
+}
+
+
+#[cfg(test)]
+mod antigravity_dispatch_tests {
+    use super::*;
+    use crate::providers::antigravity_native;
+
+    #[test]
+    fn native_antigravity_provider_identity_overrides_google_api_family_only_for_its_provider() {
+        let native = Model {
+            api: "google-generative-ai".into(),
+            provider: antigravity_native::PROVIDER.into(),
+            ..Model::default()
+        };
+        let google = Model {
+            api: "google-generative-ai".into(),
+            provider: "google".into(),
+            ..Model::default()
+        };
+
+        let native_transport = provider_for_model(&native).expect("native Antigravity transport");
+        let registered_native = api_provider(antigravity_native::INTERNAL_API).unwrap();
+        let google_transport = provider_for_model(&google).expect("generic Google transport");
+        let registered_google = api_provider("google-generative-ai").unwrap();
+
+        assert!(Arc::ptr_eq(&native_transport, &registered_native));
+        assert!(Arc::ptr_eq(&google_transport, &registered_google));
+        assert!(!Arc::ptr_eq(&native_transport, &google_transport));
+    }
 }

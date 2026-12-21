@@ -1,7 +1,7 @@
-//! Native Google Antigravity Code Assist HTTP provider.
+//! Native Google Antigravity Code Assist provider.
 //!
 //! This is separate from google-antigravity (the ACP server). It speaks the
-//! v1internal Code Assist protocol directly and uses the Agy Open Astra token.
+//! v1internal Code Assist protocol directly and reuses the Agy Open Astra token.
 
 use serde_json::{Value, json};
 
@@ -14,9 +14,16 @@ use crate::request::apply_payload_hook;
 use crate::stream::{AssistantMessageEventStream, error_stream};
 use crate::types::{Context, Model, StopReason};
 
-pub const API: &str = "antigravity-http";
+/// Model definitions use Pi's Google generative API family while this provider
+/// dispatches them through the Antigravity Code Assist wire protocol.
+pub const API: &str = "google-generative-ai";
+/// Internal registry key for the Antigravity implementation. It must not replace
+/// the generic Google Developer API provider registered under `API`.
+pub const INTERNAL_API: &str = "antigravity-code-assist";
+/// Compatibility for pre-release model entries from earlier win7 commits.
+pub const LEGACY_API: &str = "antigravity-http";
 pub const PROVIDER: &str = "google-antigravity-native";
-pub const DEFAULT_ENDPOINT: &str = "https://daily-cloudcode-pa.googleapis.com";
+pub const DEFAULT_ENDPOINT: &str = "https://daily-cloudcode-pa.googleapis.com/v1internal";
 
 const CLIENT_METADATA: &str = r#"{"ideType":"ANTIGRAVITY","platform":"PLATFORM_UNSPECIFIED","pluginType":"GEMINI"}"#;
 
@@ -64,7 +71,7 @@ impl ApiProvider for AntigravityNative {
                     "userAgent": "antigravity",
                     "requestType": "agent"
                 });
-                let url = format!("{}/v1internal:streamGenerateContent?alt=sse", endpoint);
+                let url = format!("{endpoint}:streamGenerateContent?alt=sse");
                 Ok(HttpRequest {
                     url,
                     headers: antigravity_headers(&token, "text/event-stream", &model, &options),
@@ -87,17 +94,30 @@ fn safety_settings() -> Value {
 }
 
 fn antigravity_endpoint(model: &Model, options: &StreamOptions) -> String {
-    for name in ["CLOUD_CODE_URL", "AGY_CLOUD_CODE_URL", "CODE_ASSIST_ENDPOINT"] {
-        let value = options.env.get(name).cloned().or_else(|| std::env::var(name).ok()).unwrap_or_default();
-        if !value.trim().is_empty() {
-            return value.trim().trim_end_matches('/').to_string();
-        }
-    }
-    let configured = model.base_url.trim().trim_end_matches('/');
-    if configured.starts_with("https://") || configured.starts_with("http://") {
-        configured.to_string()
+    let configured = ["CLOUD_CODE_URL", "AGY_CLOUD_CODE_URL", "CODE_ASSIST_ENDPOINT"]
+        .iter()
+        .find_map(|name| {
+            options.env.get(*name).cloned().or_else(|| std::env::var(name).ok())
+                .filter(|value| !value.trim().is_empty())
+        })
+        .or_else(|| {
+            let value = model.base_url.trim();
+            (!value.is_empty() && (value.starts_with("https://") || value.starts_with("http://")))
+                .then(|| value.to_string())
+        })
+        .unwrap_or_else(|| DEFAULT_ENDPOINT.to_string());
+
+    normalize_antigravity_endpoint(&configured)
+}
+
+/// Antigravity's Code Assist methods are RPC-style paths beneath `/v1internal`.
+/// Model definitions may supply either the host root or the complete v1internal base.
+fn normalize_antigravity_endpoint(value: &str) -> String {
+    let endpoint = value.trim().trim_end_matches('/');
+    if endpoint.ends_with("/v1internal") {
+        endpoint.to_string()
     } else {
-        DEFAULT_ENDPOINT.to_string()
+        format!("{endpoint}/v1internal")
     }
 }
 
@@ -149,7 +169,7 @@ async fn load_code_assist_project(
     }
 
     let request = HttpRequest {
-        url: format!("{endpoint}/v1internal:loadCodeAssist"),
+        url: format!("{endpoint}:loadCodeAssist"),
         headers: antigravity_headers(token, "application/json", model, options),
         body,
     };
@@ -198,13 +218,25 @@ mod tests {
             env: [("AGY_CLOUD_CODE_URL".to_string(), "https://env.example/".to_string())].into(),
             ..StreamOptions::default()
         };
-        assert_eq!(antigravity_endpoint(&model, &options), "https://env.example");
+        assert_eq!(antigravity_endpoint(&model, &options), "https://env.example/v1internal");
     }
 
     #[test]
     fn model_base_url_is_used_when_no_endpoint_override_exists() {
         let model = Model { base_url: "https://custom.example/".into(), ..Model::default() };
-        assert_eq!(antigravity_endpoint(&model, &StreamOptions::default()), "https://custom.example");
+        assert_eq!(antigravity_endpoint(&model, &StreamOptions::default()), "https://custom.example/v1internal");
+    }
+
+    #[test]
+    fn an_existing_v1internal_base_is_not_duplicated() {
+        let model = Model {
+            base_url: "https://daily-cloudcode-pa.googleapis.com/v1internal/".into(),
+            ..Model::default()
+        };
+        assert_eq!(
+            antigravity_endpoint(&model, &StreamOptions::default()),
+            "https://daily-cloudcode-pa.googleapis.com/v1internal"
+        );
     }
 }
 
