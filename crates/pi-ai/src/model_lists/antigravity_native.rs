@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 use super::{MODEL_LIST_TIMEOUT, ModelListContext, Personalized};
 use crate::providers::antigravity_acp::with_levels;
 use crate::providers::antigravity_native::{
-    API_CLIENT, CLIENT_METADATA, antigravity_user_agent, cached_code_assist_project, remember_code_assist_project,
-    remember_search_model_ids, web_search_model_ids,
+    API_CLIENT, CLIENT_METADATA, antigravity_user_agent, cached_code_assist_project, cached_search_model_ids,
+    remember_code_assist_project, remember_search_model_ids, web_search_model_ids,
 };
 use crate::types::Model;
 

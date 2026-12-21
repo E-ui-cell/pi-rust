@@ -848,7 +848,7 @@ mod stream_tests {
         let load = server.request().await;
         assert_eq!(load.path, "/v1internal:loadCodeAssist");
         assert_eq!(load.headers["authorization"], "Bearer test-google-access-token");
-        assert_eq!(load.json()["metadata"]["ideType"], "ANTIGRAVITY");
+        assert_eq!(load.body["metadata"]["ideType"], "ANTIGRAVITY");
 
         let generation = server.request().await;
         assert_eq!(generation.path, "/v1internal:streamGenerateContent?alt=sse");
@@ -858,7 +858,7 @@ mod stream_tests {
                 || generation.headers["user-agent"].contains("arch=arm64")
         );
         assert_eq!(generation.headers["client-metadata"], CLIENT_METADATA);
-        let envelope = generation.json();
+        let envelope = generation.body;
         assert_eq!(envelope["project"], "consumer-project");
         let request_id = envelope["requestId"].as_str().unwrap();
         assert!(request_id.starts_with("agent-"));
@@ -946,14 +946,14 @@ mod google_search_tests {
         assert_eq!(requests[0].path, "/v1internal:loadCodeAssist");
         assert_eq!(requests[0].headers["authorization"], "Bearer test-antigravity-token");
         assert_eq!(requests[1].path, "/v1internal:fetchAvailableModels");
-        assert_eq!(requests[1].json()["project"], "consumer-project");
+        assert_eq!(requests[1].body["project"], "consumer-project");
 
         let search = &requests[2];
         assert_eq!(search.path, "/v1internal:generateContent");
         assert_eq!(search.headers["content-type"], "application/json");
         assert_eq!(search.headers["accept"], "application/json");
         assert_eq!(search.headers["authorization"], "Bearer test-antigravity-token");
-        let envelope = search.json();
+        let envelope = search.body;
         assert_eq!(envelope["project"], "consumer-project");
         assert_eq!(envelope["model"], selected);
         assert_eq!(envelope["requestType"], "agent");
@@ -1009,7 +1009,7 @@ mod google_search_tests {
         assert_eq!(result.search_model, "gemini-3.5-flash-lite");
         let requests = server.requests();
         assert_eq!(requests.len(), 3);
-        assert_eq!(requests[2].json()["model"], "gemini-3.5-flash-lite");
+        assert_eq!(requests[2].body["model"], "gemini-3.5-flash-lite");
     }
 
     #[tokio::test]
