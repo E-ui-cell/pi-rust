@@ -339,20 +339,6 @@ async fn load_code_assist_project(
 }
 
 
-fn preferred_search_model(selected_model: &Model, options: &StreamOptions) -> String {
-    if selected_model.provider == PROVIDER {
-        return selected_model.id.clone();
-    }
-    options
-        .env
-        .get("MIRA_SEARCH_MODEL")
-        .cloned()
-        .or_else(|| std::env::var("MIRA_SEARCH_MODEL").ok())
-        .map(|value| value.trim().to_string())
-        .filter(|value| !value.is_empty())
-        .unwrap_or_else(|| DEFAULT_SEARCH_MODEL.to_string())
-}
-
 async fn code_assist_post_json(
     endpoint: &str,
     method: &str,

@@ -5,7 +5,7 @@
 #[cfg(windows)]
 pub const DEFAULT_TOOL_NAMES: &[&str] = &["read", "bash", "edit", "write", "web_search"];
 #[cfg(not(windows))]
-pub const DEFAULT_TOOL_NAMES: &[&str] = &["read", "bash", "edit", "write"];
+pub const DEFAULT_TOOL_NAMES: &[&str] = &["read", "bash", "edit", "write", "web_search"];
 
 /// Whether an entry is a `+name` or `-name` modifier.
 pub fn is_tool_modifier(entry: &str) -> bool {
@@ -141,7 +141,7 @@ mod tests {
 
     #[test]
     fn modifiers_and_merging_follow_upstream() {
-        assert_eq!(resolve_default_tools(&list(&["+grep", "-bash"])), ["read", "edit", "write", "grep"]);
+        assert_eq!(resolve_default_tools(&list(&["+grep", "-bash"])), ["read", "edit", "write", "web_search", "grep"]);
         assert_eq!(resolve_default_tools(&list(&["read", "+ls"])), ["read", "ls"]);
         assert!(resolve_default_tools(&[]).is_empty());
         let merged = merge_default_tools(Some(&list(&["read", "bash"])), Some(&list(&["+ls", "-bash"]))).unwrap();
@@ -157,19 +157,19 @@ mod tests {
     fn selection_applies_patterns_exclusions_and_no_tools() {
         let defaults = list(DEFAULT_TOOL_NAMES);
         #[cfg(windows)]
-        let available = ["read", "bash", "powershell", "cmd", "edit", "write", "grep", "find", "ls"];
+        let available = ["read", "bash", "powershell", "cmd", "edit", "write", "grep", "find", "ls", "web_search"];
         #[cfg(not(windows))]
-        let available = ["read", "bash", "edit", "write", "grep", "find", "ls"];
-        assert_eq!(select_tools(&defaults, None, &list(&["b*"]), false, &available), ["read", "edit", "write"]);
+        let available = ["read", "bash", "edit", "write", "grep", "find", "ls", "web_search"];
+        assert_eq!(select_tools(&defaults, None, &list(&["b*"]), false, &available), ["read", "edit", "write", "web_search"]);
         #[cfg(windows)]
         assert_eq!(
             select_tools(&defaults, Some(&list(&["*e*"])), &[], false, &available),
-            ["read", "powershell", "edit", "write", "grep"]
+            ["read", "powershell", "edit", "write", "grep", "web_search"]
         );
         #[cfg(not(windows))]
         assert_eq!(
             select_tools(&defaults, Some(&list(&["*e*"])), &[], false, &available),
-            ["read", "edit", "write", "grep"]
+            ["read", "edit", "write", "grep", "web_search"]
         );
         assert_eq!(select_tools(&defaults, Some(&list(&["+ls"])), &[], true, &available), ["ls"]);
         assert!(select_tools(&defaults, None, &[], true, &available).is_empty());
