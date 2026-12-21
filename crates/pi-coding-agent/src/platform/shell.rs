@@ -298,7 +298,6 @@ pub fn cmd_config() -> Result<ShellConfig, String> {
     resolve_cmd_config(ShellPlatform::current(), &SystemShellLookup)
 }
 
-
 /// `System32\taskkill.exe` under `system_root`, or under `C:\Windows` when it is unset or empty.
 pub fn taskkill_exe(system_root: Option<OsString>) -> PathBuf {
     let root = system_root.filter(|root| !root.is_empty()).unwrap_or_else(|| "C:\\Windows".into());

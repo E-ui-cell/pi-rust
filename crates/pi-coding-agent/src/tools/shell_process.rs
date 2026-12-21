@@ -180,7 +180,6 @@ pub fn cmd_shell_config() -> anyhow::Result<ShellConfig> {
     crate::platform::shell::cmd_config().map(ShellConfig::from).map_err(anyhow::Error::msg)
 }
 
-
 /// This process's environment with the child-process overlay (upstream `getShellEnv`).
 pub fn shell_env() -> BTreeMap<String, String> {
     let mut env: BTreeMap<String, String> = std::env::vars_os()
