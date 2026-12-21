@@ -301,10 +301,18 @@ where
 {
     let target = env::var("TARGET").unwrap();
 
+    // The Win7 MSVC target has the same x86_64 Windows C ABI as the regular MSVC target.
+    // The Win7 difference is the minimum OS API level, not the QuickJS FFI layout.
+    // Reuse the checked-in x86_64 MSVC bindings rather than requiring bindgen on CI.
+    let bindings_target = match target.as_str() {
+        "x86_64-win7-windows-msvc" => "x86_64-pc-windows-msvc",
+        _ => target.as_str(),
+    };
+
     if !Path::new("./")
         .join("src")
         .join("bindings")
-        .join(format!("{}.rs", target))
+        .join(format!("{}.rs", bindings_target))
         .canonicalize()
         .map(|x| x.exists())
         .unwrap_or(false)
@@ -322,7 +330,7 @@ where
         bindings_file,
         format!(
             r#"macro_rules! bindings_env {{
-                ("TARGET") => {{ "{target}" }};
+                ("TARGET") => {{ "{bindings_target}" }};
             }}"#
         ),
     )
