@@ -68,15 +68,12 @@ impl AgentTool for GoogleSearchTool {
             .filter(|query| !query.is_empty())
             .ok_or_else(|| anyhow!("web_search requires a non-empty query"))?;
         let session = self.session.upgrade().ok_or_else(|| anyhow!("The pi session has ended"))?;
-        let token = session
-            .model_runtime()
-            .api_key_for(PROVIDER)
-            .await
-            .ok_or_else(|| anyhow!("Web search requires Google Antigravity OAuth. Sign in to google-antigravity-native and retry."))?;
+        let token = session.model_runtime().api_key_for(PROVIDER).await.ok_or_else(|| {
+            anyhow!("Web search requires Google Antigravity OAuth. Sign in to google-antigravity-native and retry.")
+        })?;
         let model = context.model().ok_or_else(|| anyhow!("web_search requires a selected chat model"))?;
-        let result = antigravity_native::google_search(model, &token, query, cancel)
-            .await
-            .map_err(anyhow::Error::msg)?;
+        let result =
+            antigravity_native::google_search(model, &token, query, cancel).await.map_err(anyhow::Error::msg)?;
 
         let details = json!({
             "query": result.query,

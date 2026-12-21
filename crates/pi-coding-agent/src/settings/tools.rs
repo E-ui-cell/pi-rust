@@ -160,7 +160,10 @@ mod tests {
         let available = ["read", "bash", "powershell", "cmd", "edit", "write", "grep", "find", "ls", "web_search"];
         #[cfg(not(windows))]
         let available = ["read", "bash", "edit", "write", "grep", "find", "ls", "web_search"];
-        assert_eq!(select_tools(&defaults, None, &list(&["b*"]), false, &available), ["read", "edit", "write", "web_search"]);
+        assert_eq!(
+            select_tools(&defaults, None, &list(&["b*"]), false, &available),
+            ["read", "edit", "write", "web_search"]
+        );
         #[cfg(windows)]
         assert_eq!(
             select_tools(&defaults, Some(&list(&["*e*"])), &[], false, &available),

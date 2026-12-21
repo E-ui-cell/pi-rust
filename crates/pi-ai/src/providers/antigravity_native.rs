@@ -3,8 +3,8 @@
 //! This is separate from google-antigravity (the ACP server). It speaks the
 //! v1internal Code Assist protocol directly and reuses the Agy Open Astra token.
 
-use std::collections::{HashMap, HashSet};
 use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
@@ -128,13 +128,7 @@ pub(crate) fn web_search_model_ids(catalog: &Value) -> Option<Vec<String>> {
         Value::String(_) => vec![field],
         _ => Vec::new(),
     };
-    Some(
-        values
-            .into_iter()
-            .filter_map(Value::as_str)
-            .filter_map(normalize_search_model_id)
-            .collect(),
-    )
+    Some(values.into_iter().filter_map(Value::as_str).filter_map(normalize_search_model_id).collect())
 }
 
 fn normalize_search_model_id(value: &str) -> Option<String> {
@@ -338,7 +332,6 @@ async fn load_code_assist_project(
     Ok(project)
 }
 
-
 async fn code_assist_post_json(
     endpoint: &str,
     method: &str,
@@ -532,10 +525,7 @@ fn parse_grounded_search_response(
         };
         if seen_uris.insert(uri.to_string()) {
             let title = web.get("title").and_then(Value::as_str).map(str::trim).filter(|title| !title.is_empty());
-            sources.push(GroundedSearchSource {
-                title: title.unwrap_or(uri).to_string(),
-                uri: uri.to_string(),
-            });
+            sources.push(GroundedSearchSource { title: title.unwrap_or(uri).to_string(), uri: uri.to_string() });
         }
     }
 
@@ -573,11 +563,7 @@ fn parse_grounded_search_response(
     if !sources.is_empty() {
         sections.push(format!(
             "Google Search sources:\n{}",
-            sources
-                .iter()
-                .map(|source| format!("- {} — {}", source.title, source.uri))
-                .collect::<Vec<_>>()
-                .join("\n")
+            sources.iter().map(|source| format!("- {} — {}", source.title, source.uri)).collect::<Vec<_>>().join("\n")
         ));
     }
     let mut research = sections.join("\n\n");
@@ -661,15 +647,7 @@ async fn google_search_with_env(
     };
     let endpoint = antigravity_endpoint(&endpoint_model, &options);
     let project = load_code_assist_project(&endpoint, token, &endpoint_model, &options).await?;
-    let candidates = search_model_candidates(
-        &preferred,
-        &endpoint,
-        token,
-        &project,
-        &endpoint_model,
-        &options,
-    )
-    .await?;
+    let candidates = search_model_candidates(&preferred, &endpoint, token, &project, &endpoint_model, &options).await?;
 
     let payload = search_request_payload(query);
     let mut last_error = "No Antigravity search model returned a grounded response.".to_string();
@@ -741,7 +719,9 @@ async fn google_search_with_env(
         }
     }
 
-    Err(format!("Google Search failed on all configured or account-advertised candidate models. Last error: {last_error}"))
+    Err(format!(
+        "Google Search failed on all configured or account-advertised candidate models. Last error: {last_error}"
+    ))
 }
 
 fn format_search_request_failure(model: &str, error: &ProviderRequestError) -> String {
@@ -891,8 +871,6 @@ mod stream_tests {
     }
 }
 
-
-
 #[cfg(test)]
 mod google_search_tests {
     use super::*;
@@ -989,9 +967,9 @@ mod google_search_tests {
         assert_eq!(payload["tools"], json!([{"googleSearch": {}}]));
         assert_eq!(payload["toolConfig"]["includeServerSideToolInvocations"], true);
         assert!(payload.get("safetySettings").is_none());
-        assert!(payload["contents"][0]["parts"][0]["text"].as_str().unwrap().contains(
-            "current status of example project"
-        ));
+        assert!(
+            payload["contents"][0]["parts"][0]["text"].as_str().unwrap().contains("current status of example project")
+        );
     }
 
     #[tokio::test]

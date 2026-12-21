@@ -309,12 +309,7 @@ pub(crate) async fn personalize_antigravity_native_catalog(
     else {
         return Ok(Personalized::Models(catalog));
     };
-    remember_search_model_ids(
-        &endpoint,
-        token,
-        project_override.as_deref(),
-        web_search_model_ids(&available),
-    );
+    remember_search_model_ids(&endpoint, token, project_override.as_deref(), web_search_model_ids(&available));
 
     let listed = decode_catalog(&available)?;
     let models: Vec<Model> =
