@@ -45,7 +45,7 @@ To log in to Google Antigravity:
 
 `google-antigravity-native` is a separate native provider for Google's Antigravity Code Assist API. It does not start or depend on the Antigravity ACP server used by `google-antigravity`.
 
-Its model definitions use `api: "google-generative-ai"` and `provider: "google-antigravity-native"`. The API family identifies the Google model format; the unique provider ID selects Antigravity's Code Assist transport at `/v1internal:loadCodeAssist` and `/v1internal:generateContent`. It does not call the Gemini Developer API's `/v1internal/models/{id}:streamGenerateContent` route.
+Its model definitions use `api: "google-generative-ai"` and `provider: "google-antigravity-native"`. The unique provider ID selects Antigravity's Code Assist transport, separate from the Gemini Developer API. It negotiates the account project with `/v1internal:loadCodeAssist`, fetches account models with `/v1internal:fetchAvailableModels`, and streams generation through `/v1internal:streamGenerateContent?alt=sse`. Each generation request uses the Code Assist envelope (`project`, `requestId`, `request`, `model`, `userAgent`, and `requestType`).
 
 When Agy Open Astra is already signed in, pi discovers its existing OAuth token automatically at `~/.gemini/antigravity-cli/antigravity-oauth-token` (on Windows: `%USERPROFILE%\.gemini\antigravity-cli\antigravity-oauth-token`). pi refreshes an expiring token in that same file; it does not copy the credential into pi's `auth.json` or require a second Google sign-in.
 
@@ -57,7 +57,7 @@ Select a native model explicitly:
 pi --model google-antigravity-native/gemini-3.8-flash-tiered
 ```
 
-The native provider sends explicit `BLOCK_NONE` thresholds for harassment, hate speech, sexually explicit content, and dangerous content, matching Agy Open Astra's default Gemini safety settings. This only describes those four Gemini API thresholds; it is not a claim that every separate service-side policy is disabled.
+Like Gemma's Antigravity path, the native provider removes `safetySettings` from the Code Assist request instead of sending the Gemini Developer API safety field.
 
 ## ACP agents (pi-rust extension)
 

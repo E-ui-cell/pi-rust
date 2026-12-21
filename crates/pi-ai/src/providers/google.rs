@@ -187,8 +187,8 @@ where
     spawn_google_inner(model, options, label, prepare, false, false)
 }
 
-/// Antigravity's Code Assist `generateContent` returns one wrapped Gemini response.
-pub(crate) fn spawn_antigravity_completion<P>(
+/// Antigravity Code Assist streams wrapped Gemini responses from `streamGenerateContent`.
+pub(crate) fn spawn_antigravity_stream<P>(
     model: &Model,
     options: StreamOptions,
     label: &'static str,
@@ -197,7 +197,7 @@ pub(crate) fn spawn_antigravity_completion<P>(
 where
     P: Future<Output = Result<HttpRequest, String>> + Send + 'static,
 {
-    spawn_google_inner(model, options, label, prepare, true, true)
+    spawn_google_inner(model, options, label, prepare, true, false)
 }
 
 fn spawn_google_inner<P>(
@@ -244,7 +244,14 @@ where
     let request = prepare.await?;
     let config =
         SendConfig { max_retries: options.max_retries.unwrap_or(0), timeout: None, report: ResponseReport::Never };
-    let response = send(&request, model, options, &config).await.map_err(google_error)?;
+    let response = send(&request, model, options, &config).await.map_err(|error| {
+        let message = google_error(error);
+        if label == "Antigravity" {
+            format!("Antigravity Code Assist POST {} failed: {message}", request.url)
+        } else {
+            message
+        }
+    })?;
     out.start();
     let mut handler = GoogleStream::new(label);
     if one_shot_response {

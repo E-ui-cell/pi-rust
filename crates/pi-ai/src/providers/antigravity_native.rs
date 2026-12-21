@@ -3,6 +3,11 @@
 //! This is separate from google-antigravity (the ACP server). It speaks the
 //! v1internal Code Assist protocol directly and reuses the Agy Open Astra token.
 
+use std::collections::HashMap;
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::sync::{LazyLock, Mutex};
+
 use serde_json::{Value, json};
 
 use crate::auth::oauth::random_uuid;
@@ -23,7 +28,81 @@ pub const INTERNAL_API: &str = "antigravity-code-assist";
 pub const PROVIDER: &str = "google-antigravity-native";
 pub const DEFAULT_ENDPOINT: &str = "https://daily-cloudcode-pa.googleapis.com/v1internal";
 
-const CLIENT_METADATA: &str = r#"{"ideType":"ANTIGRAVITY","platform":"PLATFORM_UNSPECIFIED","pluginType":"GEMINI"}"#;
+pub(crate) const CLIENT_METADATA: &str =
+    r#"{"ideType":"ANTIGRAVITY","platform":"PLATFORM_UNSPECIFIED","pluginType":"GEMINI"}"#;
+pub(crate) const API_CLIENT: &str = "google-cloud-sdk vscode_cloudshelleditor/0.1";
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
+struct ProjectCacheKey {
+    endpoint: String,
+    token_hash: u64,
+    project_hint: Option<String>,
+}
+
+static PROJECT_CACHE: LazyLock<Mutex<HashMap<ProjectCacheKey, String>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn project_cache_key(endpoint: &str, token: &str, project_hint: Option<&str>) -> ProjectCacheKey {
+    let mut hasher = DefaultHasher::new();
+    token.hash(&mut hasher);
+    ProjectCacheKey {
+        endpoint: endpoint.to_string(),
+        token_hash: hasher.finish(),
+        project_hint: project_hint.map(str::to_string),
+    }
+}
+
+/// Project IDs are cached per endpoint, credential fingerprint and explicit project override.
+/// The raw OAuth token is never retained as a cache key.
+pub(crate) fn cached_code_assist_project(
+    endpoint: &str,
+    token: &str,
+    project_hint: Option<&str>,
+) -> Option<String> {
+    let key = project_cache_key(endpoint, token, project_hint);
+    PROJECT_CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&key).cloned()
+}
+
+pub(crate) fn remember_code_assist_project(
+    endpoint: &str,
+    token: &str,
+    project_hint: Option<&str>,
+    project: &str,
+) {
+    let key = project_cache_key(endpoint, token, project_hint);
+    let mut cache = PROJECT_CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if cache.len() >= 32 && !cache.contains_key(&key) {
+        cache.clear();
+    }
+    cache.insert(key, project.to_string());
+}
+
+/// Match the Go/PowerShell Antigravity client identity values, not Rust target spellings.
+pub(crate) fn antigravity_user_agent() -> String {
+    let os = match std::env::consts::OS {
+        "macos" => "darwin",
+        other => other,
+    };
+    let arch = match std::env::consts::ARCH {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        "x86" => "386",
+        other => other,
+    };
+    format!("antigravity/hub/2.17.0 (aidev_client; os_type={os}; arch={arch}; cl=986210228)")
+}
+
+#[cfg(test)]
+fn antigravity_user_agent_for(os: &str, arch: &str) -> String {
+    let os = if os == "macos" { "darwin" } else { os };
+    let arch = match arch {
+        "x86_64" => "amd64",
+        "aarch64" => "arm64",
+        "x86" => "386",
+        other => other,
+    };
+    format!("antigravity/hub/2.17.0 (aidev_client; os_type={os}; arch={arch}; cl=986210228)")
+}
 
 pub struct AntigravityNative;
 
@@ -50,9 +129,11 @@ impl ApiProvider for AntigravityNative {
                 let params = apply_payload_hook(params, options.on_payload.as_ref(), &model).await;
                 let (model_id, mut request) = google::to_wire(&params)?;
 
-                // Match Agy Open Astra's Gemini safety defaults after the payload hook:
-                // an extension cannot silently re-enable blocking or remove these thresholds.
-                request["safetySettings"] = safety_settings();
+                // Gemma removes Gemini Developer API safetySettings for Antigravity requests.
+                // Do not send the public Gemini API's safetySettings field to Code Assist.
+                if let Some(object) = request.as_object_mut() {
+                    object.remove("safetySettings");
+                }
 
                 // Code Assist expects Antigravity's system instruction as a user-role Content.
                 if let Some(system) = request.get_mut("systemInstruction").and_then(Value::as_object_mut) {
@@ -60,7 +141,8 @@ impl ApiProvider for AntigravityNative {
                 }
 
                 let project = load_code_assist_project(&endpoint, &token, &model, &options).await?;
-                let request_id = format!("agent-{}", random_uuid());
+                // Gemma uses Guid.ToString("N"): 32 hexadecimal characters without hyphens.
+                let request_id = format!("agent-{}", random_uuid().replace('-', ""));
                 let envelope = json!({
                     "project": project,
                     "requestId": request_id,
@@ -69,26 +151,17 @@ impl ApiProvider for AntigravityNative {
                     "userAgent": "antigravity",
                     "requestType": "agent"
                 });
-                let url = format!("{endpoint}:generateContent");
+                let url = format!("{endpoint}:streamGenerateContent?alt=sse");
                 Ok(HttpRequest {
                     url,
-                    headers: antigravity_headers(&token, "application/json", &model, &options),
+                    headers: antigravity_headers(&token, "text/event-stream", &model, &options),
                     body: envelope,
                 })
             }
         };
 
-        google::spawn_antigravity_completion(model, options, "Antigravity", prepare)
+        google::spawn_antigravity_stream(model, options, "Antigravity", prepare)
     }
-}
-
-fn safety_settings() -> Value {
-    json!([
-        {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_NONE"},
-        {"category": "HARM_CATEGORY_HATE_SPEECH", "threshold": "BLOCK_NONE"},
-        {"category": "HARM_CATEGORY_SEXUALLY_EXPLICIT", "threshold": "BLOCK_NONE"},
-        {"category": "HARM_CATEGORY_DANGEROUS_CONTENT", "threshold": "BLOCK_NONE"}
-    ])
 }
 
 fn antigravity_endpoint(model: &Model, options: &StreamOptions) -> String {
@@ -131,17 +204,12 @@ fn antigravity_headers(
     model: &Model,
     options: &StreamOptions,
 ) -> reqwest::header::HeaderMap {
-    let user_agent = format!(
-        "antigravity/hub/2.17.0 (aidev_client; os_type={}; arch={}; cl=986210228)",
-        std::env::consts::OS,
-        std::env::consts::ARCH
-    );
     let defaults = vec![
-        ("Content-Type", "application/json".to_string()),
+        ("Content-Type", "application/json; charset=utf-8".to_string()),
         ("Accept", accept.to_string()),
         ("Authorization", format!("Bearer {token}")),
-        ("User-Agent", user_agent),
-        ("X-Goog-Api-Client", "google-cloud-sdk vscode_cloudshelleditor/0.1".to_string()),
+        ("User-Agent", antigravity_user_agent()),
+        ("X-Goog-Api-Client", API_CLIENT.to_string()),
         ("Client-Metadata", CLIENT_METADATA.to_string()),
     ];
     header_map(defaults, model, options)
@@ -154,6 +222,9 @@ async fn load_code_assist_project(
     options: &StreamOptions,
 ) -> Result<String, String> {
     let explicit_project = project_hint(options);
+    if let Some(project) = cached_code_assist_project(endpoint, token, explicit_project.as_deref()) {
+        return Ok(project);
+    }
     let mut metadata = json!({
         "ideType": "ANTIGRAVITY",
         "platform": "PLATFORM_UNSPECIFIED",
@@ -183,14 +254,16 @@ async fn load_code_assist_project(
     }
     let loaded: Value =
         serde_json::from_str(&raw).map_err(|error| format!("Decode Antigravity loadCodeAssist response: {error}"))?;
-    loaded["cloudaicompanionProject"]
+    let project = loaded["cloudaicompanionProject"]
         .as_str()
         .filter(|project| !project.trim().is_empty())
         .map(str::to_string)
-        .or(explicit_project)
+        .or(explicit_project.clone())
         .ok_or_else(|| {
-            "Antigravity loadCodeAssist did not return cloudaicompanionProject; configure GOOGLE_CLOUD_PROJECT for an enterprise account.".into()
-        })
+            "Antigravity loadCodeAssist did not return cloudaicompanionProject; configure GOOGLE_CLOUD_PROJECT for an enterprise account.".to_string()
+        })?;
+    remember_code_assist_project(endpoint, token, explicit_project.as_deref(), &project);
+    Ok(project)
 }
 
 #[cfg(test)]
@@ -198,15 +271,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn safety_settings_match_agy_open_astra_defaults() {
-        let settings = safety_settings();
-        let entries = settings.as_array().unwrap();
-        assert_eq!(entries.len(), 4);
-        assert!(entries.iter().all(|setting| setting["threshold"] == "BLOCK_NONE"));
-        assert_eq!(entries[0]["category"], "HARM_CATEGORY_HARASSMENT");
-        assert_eq!(entries[1]["category"], "HARM_CATEGORY_HATE_SPEECH");
-        assert_eq!(entries[2]["category"], "HARM_CATEGORY_SEXUALLY_EXPLICIT");
-        assert_eq!(entries[3]["category"], "HARM_CATEGORY_DANGEROUS_CONTENT");
+    fn user_agent_matches_gemma_and_go_arch_names() {
+        assert_eq!(
+            antigravity_user_agent_for("windows", "x86_64"),
+            "antigravity/hub/2.17.0 (aidev_client; os_type=windows; arch=amd64; cl=986210228)"
+        );
+        assert_eq!(
+            antigravity_user_agent_for("macos", "aarch64"),
+            "antigravity/hub/2.17.0 (aidev_client; os_type=darwin; arch=arm64; cl=986210228)"
+        );
+    }
+
+    #[test]
+    fn project_cache_is_scoped_to_endpoint_credential_and_project_override() {
+        let suffix = random_uuid();
+        let endpoint = format!("https://cache-{suffix}.example/v1internal");
+        remember_code_assist_project(&endpoint, "token-a", None, "project-a");
+        assert_eq!(cached_code_assist_project(&endpoint, "token-a", None).as_deref(), Some("project-a"));
+        assert_eq!(cached_code_assist_project(&endpoint, "token-b", None), None);
+        assert_eq!(cached_code_assist_project(&endpoint, "token-a", Some("other-project")), None);
     }
 
     #[test]
@@ -239,8 +322,7 @@ mod tests {
 #[cfg(test)]
 mod stream_tests {
     use super::*;
-    use crate::providers::mock_http::{MockHttp, Reply};
-    use crate::providers::mock_server::collect;
+    use crate::providers::mock_server::{MockResponse, MockServer, collect, frame};
     use crate::types::{Message, StopReason};
 
     #[tokio::test]
@@ -259,9 +341,9 @@ mod stream_tests {
                 }
             }
         });
-        let server = MockHttp::start(vec![
-            Reply::json(200, &json!({"cloudaicompanionProject": "consumer-project"})),
-            Reply::json(200, &wrapped),
+        let server = MockServer::sequence(vec![
+            MockResponse::json(&json!({"cloudaicompanionProject": "consumer-project"})),
+            MockResponse::Sse(vec![frame(None, &wrapped)]),
         ])
         .await;
         let model = Model {
@@ -301,21 +383,25 @@ mod stream_tests {
         assert_eq!(message.provider, PROVIDER);
         assert!(events.iter().any(|event| matches!(event, crate::stream::AssistantMessageEvent::TextDelta { .. })));
 
-        let load = server.request(0);
+        let load = server.request().await;
         assert_eq!(load.path, "/v1internal:loadCodeAssist");
         assert_eq!(load.headers["authorization"], "Bearer test-google-access-token");
         assert_eq!(load.json()["metadata"]["ideType"], "ANTIGRAVITY");
 
-        let generation = server.request(1);
-        assert_eq!(generation.path, "/v1internal:generateContent");
-        assert_eq!(generation.headers["accept"], "application/json");
+        let generation = server.request().await;
+        assert_eq!(generation.path, "/v1internal:streamGenerateContent?alt=sse");
+        assert_eq!(generation.headers["accept"], "text/event-stream");
+        assert!(generation.headers["user-agent"].contains("arch=amd64") || generation.headers["user-agent"].contains("arch=arm64"));
         assert_eq!(generation.headers["client-metadata"], CLIENT_METADATA);
         let envelope = generation.json();
         assert_eq!(envelope["project"], "consumer-project");
-        assert!(envelope["requestId"].as_str().unwrap().starts_with("agent-"));
+        let request_id = envelope["requestId"].as_str().unwrap();
+        assert!(request_id.starts_with("agent-"));
+        assert_eq!(request_id.len(), 38);
+        assert!(!request_id[6..].contains('-'));
         assert_eq!(envelope["model"], "gemini-3.8-flash");
         assert_eq!(envelope["requestType"], "agent");
         assert_eq!(envelope["request"]["systemInstruction"]["role"], "user");
-        assert_eq!(envelope["request"]["safetySettings"], safety_settings());
+        assert!(envelope["request"].get("safetySettings").is_none());
     }
 }

@@ -9,13 +9,13 @@ use serde_json::{Value, json};
 
 use super::{MODEL_LIST_TIMEOUT, ModelListContext, Personalized};
 use crate::providers::antigravity_acp::with_levels;
+use crate::providers::antigravity_native::{
+    antigravity_user_agent, cached_code_assist_project, remember_code_assist_project, API_CLIENT, CLIENT_METADATA,
+};
 use crate::types::Model;
 
 const PROVIDER: &str = "google-antigravity-native";
 const DEFAULT_ENDPOINT: &str = "https://daily-cloudcode-pa.googleapis.com/v1internal";
-const CLIENT_METADATA: &str = r#"{"ideType":"ANTIGRAVITY","platform":"PLATFORM_UNSPECIFIED","pluginType":"GEMINI"}"#;
-const API_CLIENT: &str = "google-cloud-sdk vscode_cloudshelleditor/0.1";
-
 #[derive(Default)]
 struct ListedModel {
     id: String,
@@ -53,16 +53,11 @@ fn project_hint() -> Option<String> {
 }
 
 fn headers(token: &str) -> Vec<(&'static str, String)> {
-    let user_agent = format!(
-        "antigravity/hub/2.17.0 (aidev_client; os_type={}; arch={}; cl=986210228)",
-        std::env::consts::OS,
-        std::env::consts::ARCH
-    );
     vec![
         ("content-type", "application/json".to_string()),
         ("accept", "application/json".to_string()),
         ("authorization", format!("Bearer {token}")),
-        ("user-agent", user_agent),
+        ("user-agent", antigravity_user_agent()),
         ("x-goog-api-client", API_CLIENT.to_string()),
         ("client-metadata", CLIENT_METADATA.to_string()),
     ]
@@ -163,9 +158,6 @@ fn normalize_model_id(value: &str) -> Option<String> {
         return None;
     }
     let lower = id.to_ascii_lowercase();
-    if lower.starts_with("model_") || lower.starts_with("chat_") {
-        return None;
-    }
     Some(id.to_string())
 }
 
@@ -173,7 +165,7 @@ fn listed_model(value: &Value, map_key: Option<&str>) -> Option<ListedModel> {
     if let Some(text) = value.as_str() {
         let id = map_key.map(str::to_string).or_else(|| normalize_model_id(text))?;
         return Some(ListedModel {
-            name: map_key.filter(|_| text != map_key.unwrap_or_default()).map(|_| text.to_string()),
+            name: None,
             id,
             ..ListedModel::default()
         });
@@ -220,22 +212,8 @@ fn decode_catalog(value: &Value) -> Result<Vec<ListedModel>, String> {
             _ => continue,
         }
         let mut seen = HashSet::new();
-        result.retain(|model| {
-            let label = model.name.as_deref().unwrap_or(&model.id).to_ascii_lowercase();
-            let internal_label = [
-                "internal",
-                "helper",
-                "embedding",
-                "tab completion",
-                "autocomplete",
-                "chat helper",
-                "router",
-                "summarizer",
-            ]
-            .iter()
-            .any(|marker| label.contains(marker));
-            !internal_label && seen.insert(model.id.clone())
-        });
+        result.retain(|model| seen.insert(model.id.clone()));
+        result.sort_by(|left, right| left.id.to_ascii_lowercase().cmp(&right.id.to_ascii_lowercase()));
         if !result.is_empty() {
             return Ok(result);
         }
@@ -310,16 +288,27 @@ pub(crate) async fn personalize_antigravity_native_catalog(
         load_body["metadata"] = metadata;
     }
 
-    let Some(loaded) = code_assist_post(context, token, &endpoint, "loadCodeAssist", load_body).await? else {
-        return Ok(Personalized::Models(catalog));
+    let project = if let Some(project) =
+        cached_code_assist_project(&endpoint, token, project_override.as_deref())
+    {
+        project
+    } else {
+        let Some(loaded) = code_assist_post(context, token, &endpoint, "loadCodeAssist", load_body).await? else {
+            return Ok(Personalized::Models(catalog));
+        };
+        let project = loaded
+            .get("cloudaicompanionProject")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|project| !project.is_empty())
+            .map(str::to_string)
+            .or(project_override.clone())
+            .ok_or_else(|| {
+                "Antigravity loadCodeAssist did not return cloudaicompanionProject; configure GOOGLE_CLOUD_PROJECT for an enterprise account.".to_string()
+            })?;
+        remember_code_assist_project(&endpoint, token, project_override.as_deref(), &project);
+        project
     };
-    let project = loaded.get("cloudaicompanionProject").and_then(Value::as_str)
-        .map(str::trim).filter(|project| !project.is_empty())
-        .map(str::to_string)
-        .or(project_override)
-        .ok_or_else(|| {
-            "Antigravity loadCodeAssist did not return cloudaicompanionProject; configure GOOGLE_CLOUD_PROJECT for an enterprise account.".to_string()
-        })?;
 
     let Some(available) =
         code_assist_post(context, token, &endpoint, "fetchAvailableModels", json!({"project": project})).await?
