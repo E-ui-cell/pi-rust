@@ -1,0 +1,53 @@
+name: Windows 7 build
+
+on:
+  push:
+    branches: [win7]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: win7-build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build x86_64 Windows 7 MSVC
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@v4
+
+      # x86_64-win7-windows-msvc is Tier 3 and has no prebuilt rustup std.
+      # Build the standard library from rust-src with nightly build-std.
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: win7-x86_64
+
+      - name: Build the Pi CLI for the Windows 7 baseline
+        run: >-
+          cargo +nightly build
+          -Z build-std=std
+          --locked
+          --release
+          --target x86_64-win7-windows-msvc
+          --package pi-coding-agent
+          --bin pi
+
+      # This is a cross-build on a modern Windows runner, not a Windows 7 runtime test.
+      - name: Upload Windows 7 executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: pi-win7-x86_64-msvc
+          if-no-files-found: error
+          path: target/x86_64-win7-windows-msvc/release/pi.exe
