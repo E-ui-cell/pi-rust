@@ -328,7 +328,8 @@ pub(crate) fn builtin_tools(
     }
     let environment = session_environment_fn(session);
     options.bash.session_environment.get_or_insert_with(|| environment.clone());
-    options.powershell.session_environment.get_or_insert(environment);
+    options.powershell.session_environment.get_or_insert_with(|| environment.clone());
+    options.cmd.session_environment.get_or_insert(environment);
     tools::create_tools_with_options(ALL_TOOLS, cwd, &options).unwrap_or_default()
 }
 

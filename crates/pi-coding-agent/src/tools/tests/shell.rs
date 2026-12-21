@@ -262,6 +262,31 @@ async fn cmd_runs_through_custom_operations_without_bash_wrapping() {
     assert_eq!(*operations.commands.lock().unwrap(), ["echo CMD direct"]);
 }
 
+#[tokio::test]
+async fn cmd_exposes_its_session_variables_to_spawn_hooks() {
+    let seen: Arc<Mutex<Vec<ShellSpawnContext>>> = Arc::default();
+    let sink = seen.clone();
+    let hook = Arc::new(move |context: ShellSpawnContext| {
+        sink.lock().unwrap().push(context.clone());
+        context
+    });
+    let operations = FakeOperations::new(|_| Ok(Some(0)));
+    let dir = tempfile::tempdir().unwrap();
+    let options = CmdToolOptions {
+        operations: Some(operations),
+        spawn_hook: Some(hook),
+        session_environment: Some(Arc::new(|| {
+            [("PI_SESSION_ID".to_string(), "cmd-session".to_string())].into_iter().collect()
+        })),
+        ..Default::default()
+    };
+    let tool = create_cmd_tool(dir.path(), options);
+    bash(tool.as_ref(), "echo session").await.unwrap();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen[0].env.get("PI_SESSION_ID").map(String::as_str), Some("cmd-session"));
+    assert_eq!(seen[0].command, "echo session");
+}
+
 #[cfg(not(windows))]
 #[tokio::test]
 async fn local_cmd_is_windows_only() {
