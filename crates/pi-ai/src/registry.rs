@@ -225,8 +225,7 @@ pub fn api_provider(api: &str) -> Option<Arc<dyn ApiProvider>> {
 /// to use the Gemini Developer API implementation.
 fn provider_for_model(model: &Model) -> Option<Arc<dyn ApiProvider>> {
     if model.provider == providers::antigravity_native::PROVIDER
-        && (model.api == providers::antigravity_native::API
-            || model.api == providers::antigravity_native::LEGACY_API)
+        && model.api == providers::antigravity_native::API
     {
         api_provider(providers::antigravity_native::INTERNAL_API)
     } else {

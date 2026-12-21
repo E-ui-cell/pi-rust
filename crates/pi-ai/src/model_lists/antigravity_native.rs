@@ -30,9 +30,25 @@ struct ListedModel {
     reasoning_efforts: Vec<String>,
 }
 
-fn endpoint(context: &ModelListContext) -> String {
-    let configured = context.base(DEFAULT_ENDPOINT);
-    let configured = configured.trim_end_matches('/');
+fn endpoint(context: &ModelListContext, catalog: &[Model]) -> String {
+    let configured = ["CLOUD_CODE_URL", "AGY_CLOUD_CODE_URL", "CODE_ASSIST_ENDPOINT"]
+        .iter()
+        .find_map(|name| {
+            std::env::var(name).ok().filter(|value| !value.trim().is_empty())
+        })
+        .or_else(|| {
+            context.base_url.as_deref()
+                .filter(|value| !value.trim().is_empty())
+                .map(str::to_string)
+        })
+        .or_else(|| {
+            catalog.iter()
+                .find(|model| model.provider == PROVIDER)
+                .map(|model| model.base_url.clone())
+                .filter(|value| !value.trim().is_empty())
+        })
+        .unwrap_or_else(|| DEFAULT_ENDPOINT.to_string());
+    let configured = configured.trim().trim_end_matches('/');
     if configured.ends_with("/v1internal") {
         configured.to_string()
     } else {
@@ -290,7 +306,7 @@ pub(crate) async fn personalize_antigravity_native_catalog(
     let Some(token) = context.key() else {
         return Ok(Personalized::Models(catalog));
     };
-    let endpoint = endpoint(context);
+    let endpoint = endpoint(context, &catalog);
     let project_override = project_hint();
     let mut metadata = json!({
         "ideType": "ANTIGRAVITY",

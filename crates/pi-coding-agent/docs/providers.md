@@ -41,16 +41,20 @@ To log in to Google Antigravity:
 
 [Subscription providers](../../../docs/providers/subscription-providers.md) has the protocol details.
 
-## Google Antigravity native HTTP (pi-rust extension)
+## Google Antigravity native Code Assist API (pi-rust extension)
 
-`google-antigravity-native` is a separate, direct HTTP route to Google's Antigravity Code Assist service. It does not start or depend on the Antigravity ACP server used by `google-antigravity`.
+`google-antigravity-native` is a separate native provider for Google's Antigravity Code Assist API. It does not start or depend on the Antigravity ACP server used by `google-antigravity`.
+
+Its model definitions use `api: "google-generative-ai"` and `provider: "google-antigravity-native"`. The API family identifies the Google model format; the unique provider ID selects Antigravity's Code Assist transport at `/v1internal:loadCodeAssist` and `/v1internal:streamGenerateContent`. It does not call the Gemini Developer API's `/v1internal/models/{id}:streamGenerateContent` route.
 
 When Agy Open Astra is already signed in, pi discovers its existing OAuth token automatically at `~/.gemini/antigravity-cli/antigravity-oauth-token` (on Windows: `%USERPROFILE%\.gemini\antigravity-cli\antigravity-oauth-token`). pi refreshes an expiring token in that same file; it does not copy the credential into pi's `auth.json` or require a second Google sign-in.
+
+At startup and during model refresh, pi requests the account's live model list with `fetchAvailableModels` and saves the resulting metadata in `models-store.json`. The bundled model entries are a fallback until the account catalogue is available.
 
 Select a native model explicitly:
 
 ```sh
-pi --model google-antigravity-native/gemini-3.8-flash
+pi --model google-antigravity-native/gemini-3.8-flash-tiered
 ```
 
 The native provider sends explicit `BLOCK_NONE` thresholds for harassment, hate speech, sexually explicit content, and dangerous content, matching Agy Open Astra's default Gemini safety settings. This only describes those four Gemini API thresholds; it is not a claim that every separate service-side policy is disabled.

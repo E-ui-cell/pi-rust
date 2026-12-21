@@ -20,8 +20,6 @@ pub const API: &str = "google-generative-ai";
 /// Internal registry key for the Antigravity implementation. It must not replace
 /// the generic Google Developer API provider registered under `API`.
 pub const INTERNAL_API: &str = "antigravity-code-assist";
-/// Compatibility for pre-release model entries from earlier win7 commits.
-pub const LEGACY_API: &str = "antigravity-http";
 pub const PROVIDER: &str = "google-antigravity-native";
 pub const DEFAULT_ENDPOINT: &str = "https://daily-cloudcode-pa.googleapis.com/v1internal";
 
