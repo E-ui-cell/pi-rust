@@ -54,7 +54,7 @@ pub use shell::{
     set_session_environment, shell_output_schema,
 };
 pub use shell_process::{
-    CommandTransport, LocalShellOperations, CMD_ARGS, POWERSHELL_ARGS, ShellConfig, ShellDataCallback, ShellExecError,
+    CMD_ARGS, CommandTransport, LocalShellOperations, POWERSHELL_ARGS, ShellConfig, ShellDataCallback, ShellExecError,
     ShellExecOptions, ShellOperations, bash_shell_config, cmd_shell_config, powershell_shell_config, shell_env,
 };
 pub use write::WriteTool;
@@ -101,11 +101,7 @@ const TOOL_INFOS: &[ToolInfo] = &[
         snippet: POWERSHELL_TOOL_CONFIG.prompt_snippet,
         guidelines: POWERSHELL_TOOL_CONFIG.prompt_guidelines,
     },
-    ToolInfo {
-        name: "cmd",
-        snippet: CMD_TOOL_CONFIG.prompt_snippet,
-        guidelines: CMD_TOOL_CONFIG.prompt_guidelines,
-    },
+    ToolInfo { name: "cmd", snippet: CMD_TOOL_CONFIG.prompt_snippet, guidelines: CMD_TOOL_CONFIG.prompt_guidelines },
     ToolInfo {
         name: "edit",
         snippet: "Make precise file edits with exact text replacement, including multiple disjoint edits in one call",

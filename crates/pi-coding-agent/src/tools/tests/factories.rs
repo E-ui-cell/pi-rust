@@ -11,8 +11,8 @@ use tokio_util::sync::CancellationToken;
 use super::{noop, text};
 use crate::settings::SettingsManager;
 use crate::tools::{
-    ALL_TOOLS, OutputAccumulator, ReadTool, ReadToolOptions, ToolsOptions, create_all_tools, create_coding_tools,
-    create_cmd_tool, create_powershell_tool, create_read_only_tools, create_tool, create_tools_with_options,
+    ALL_TOOLS, OutputAccumulator, ReadTool, ReadToolOptions, ToolsOptions, create_all_tools, create_cmd_tool,
+    create_coding_tools, create_powershell_tool, create_read_only_tools, create_tool, create_tools_with_options,
     tool_info,
 };
 

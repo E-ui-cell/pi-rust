@@ -64,24 +64,15 @@ fn git_from_path_is_preferred_over_a_separate_program_files_install() {
             r"C:\Portable\PortableGit\cmd\git.exe",
             r"C:\Portable\PortableGit\bin\bash.exe",
         ],
-        &[
-            ("ProgramFiles", r"C:\Program Files"),
-            ("PATH", r"C:\Portable\PortableGit\cmd"),
-        ],
+        &[("ProgramFiles", r"C:\Program Files"), ("PATH", r"C:\Portable\PortableGit\cmd")],
     );
-    assert_eq!(
-        windows(&lookup, None).unwrap().shell,
-        r"C:\Portable\PortableGit\bin\bash.exe"
-    );
+    assert_eq!(windows(&lookup, None).unwrap().shell, r"C:\Portable\PortableGit\bin\bash.exe");
 }
 
 #[test]
 fn portable_git_on_path_resolves_its_sibling_bash() {
     let lookup = FakeLookup::new(
-        &[
-            r"C:\Portable\PortableGit\cmd\git.exe",
-            r"C:\Portable\PortableGit\bin\bash.exe",
-        ],
+        &[r"C:\Portable\PortableGit\cmd\git.exe", r"C:\Portable\PortableGit\bin\bash.exe"],
         &[("PATH", r"C:\Portable\PortableGit\cmd")],
     );
     let config = windows(&lookup, None).unwrap();
@@ -93,10 +84,7 @@ fn portable_git_on_path_resolves_its_sibling_bash() {
 #[test]
 fn portable_git_can_resolve_bash_from_usr_bin() {
     let lookup = FakeLookup::new(
-        &[
-            r"D:\Apps\PortableGit\cmd\git.exe",
-            r"D:\Apps\PortableGit\usr\bin\bash.exe",
-        ],
+        &[r"D:\Apps\PortableGit\cmd\git.exe", r"D:\Apps\PortableGit\usr\bin\bash.exe"],
         &[("PATH", r"D:\Apps\PortableGit\cmd")],
     );
     assert_eq!(windows(&lookup, None).unwrap().shell, r"D:\Apps\PortableGit\usr\bin\bash.exe");
@@ -117,10 +105,7 @@ fn cmd_uses_native_system_executable_and_cmd_switches() {
 #[test]
 fn cmd_can_fall_back_to_path_but_is_windows_only() {
     let lookup = FakeLookup::new(&[r"E:\Tools\cmd.exe"], &[("PATH", r"E:\Tools")]);
-    assert_eq!(
-        resolve_cmd_config(ShellPlatform::Windows, &lookup).unwrap().shell,
-        r"E:\Tools\cmd.exe"
-    );
+    assert_eq!(resolve_cmd_config(ShellPlatform::Windows, &lookup).unwrap().shell, r"E:\Tools\cmd.exe");
     assert_eq!(
         resolve_cmd_config(ShellPlatform::Unix, &lookup).unwrap_err(),
         "The cmd tool is only available on Windows."

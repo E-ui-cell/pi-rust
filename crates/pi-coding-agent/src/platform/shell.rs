@@ -133,7 +133,9 @@ fn git_bash_candidates(git_exe: &str) -> Vec<String> {
         if let Some(parent) = parent {
             let parent_name = parent.rsplit(char::from(92)).next().unwrap_or_default().to_ascii_lowercase();
             if parent_name == "mingw64" {
-                if let Some(root) = win32_parent(&parent) { roots.push(root); }
+                if let Some(root) = win32_parent(&parent) {
+                    roots.push(root);
+                }
             }
             roots.push(parent);
         }
@@ -142,10 +144,7 @@ fn git_bash_candidates(git_exe: &str) -> Vec<String> {
     }
     let mut candidates = Vec::new();
     for root in roots {
-        for candidate in [
-            win32_join(&[&root, "bin", "bash.exe"]),
-            win32_join(&[&root, "usr", "bin", "bash.exe"]),
-        ] {
+        for candidate in [win32_join(&[&root, "bin", "bash.exe"]), win32_join(&[&root, "usr", "bin", "bash.exe"])] {
             if !candidates.iter().any(|existing: &String| existing.eq_ignore_ascii_case(&candidate)) {
                 candidates.push(candidate);
             }
@@ -197,10 +196,8 @@ pub fn resolve_shell_config(
     if platform == ShellPlatform::Windows {
         // PATH identifies the active Git installation. Prefer its matching Bash rather than
         // silently selecting a different Git installation under Program Files.
-        let mut paths = lookup
-            .find_on_path("git.exe", platform)
-            .map(|git| git_bash_candidates(&git))
-            .unwrap_or_default();
+        let mut paths =
+            lookup.find_on_path("git.exe", platform).map(|git| git_bash_candidates(&git)).unwrap_or_default();
         if let Some(program_files) = lookup.var("ProgramFiles") {
             paths.push(format!("{program_files}\\Git\\bin\\bash.exe"));
             paths.push(format!("{program_files}\\Git\\usr\\bin\\bash.exe"));
@@ -291,7 +288,6 @@ pub fn resolve_cmd_config(platform: ShellPlatform, lookup: &dyn ShellLookup) -> 
 pub fn cmd_config() -> Result<ShellConfig, String> {
     resolve_cmd_config(ShellPlatform::current(), &SystemShellLookup)
 }
-
 
 /// `System32\taskkill.exe` under `system_root`, or under `C:\Windows` when it is unset or empty.
 pub fn taskkill_exe(system_root: Option<OsString>) -> PathBuf {

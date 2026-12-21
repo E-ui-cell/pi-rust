@@ -252,7 +252,8 @@ async fn cmd_runs_through_custom_operations_without_bash_wrapping() {
     });
     let dir = tempfile::tempdir().unwrap();
     let result = bash(
-        create_cmd_tool(dir.path(), CmdToolOptions { operations: Some(operations.clone()), ..Default::default() }).as_ref(),
+        create_cmd_tool(dir.path(), CmdToolOptions { operations: Some(operations.clone()), ..Default::default() })
+            .as_ref(),
         "echo CMD direct",
     )
     .await

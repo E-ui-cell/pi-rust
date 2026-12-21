@@ -36,12 +36,7 @@ pub struct CmdToolOptions {
 
 impl Default for CmdToolOptions {
     fn default() -> Self {
-        Self {
-            operations: None,
-            expose_session_environment: true,
-            spawn_hook: None,
-            session_environment: None,
-        }
+        Self { operations: None, expose_session_environment: true, spawn_hook: None, session_environment: None }
     }
 }
 
