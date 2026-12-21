@@ -314,33 +314,26 @@ fn parse_rfc3339_ms(value: &str) -> Option<i64> {
         millis = digits.parse::<i64>().ok()?;
     }
 
-    let offset_seconds = if index + 1 == bytes.len()
-        && (bytes.get(index) == Some(&b'Z') || bytes.get(index) == Some(&b'z'))
-    {
-        0
-    } else if index + 6 == bytes.len()
-        && (bytes.get(index) == Some(&b'+') || bytes.get(index) == Some(&b'-'))
-        && bytes.get(index + 3) == Some(&b':')
-    {
-        let hours = value.get(index + 1..index + 3)?.parse::<i64>().ok()?;
-        let minutes = value.get(index + 4..index + 6)?.parse::<i64>().ok()?;
-        if hours > 23 || minutes > 59 {
+    let offset_seconds =
+        if index + 1 == bytes.len() && (bytes.get(index) == Some(&b'Z') || bytes.get(index) == Some(&b'z')) {
+            0
+        } else if index + 6 == bytes.len()
+            && (bytes.get(index) == Some(&b'+') || bytes.get(index) == Some(&b'-'))
+            && bytes.get(index + 3) == Some(&b':')
+        {
+            let hours = value.get(index + 1..index + 3)?.parse::<i64>().ok()?;
+            let minutes = value.get(index + 4..index + 6)?.parse::<i64>().ok()?;
+            if hours > 23 || minutes > 59 {
+                return None;
+            }
+            let magnitude = (hours * 60 + minutes) * 60;
+            if bytes[index] == b'+' { magnitude } else { -magnitude }
+        } else {
             return None;
-        }
-        let magnitude = (hours * 60 + minutes) * 60;
-        if bytes[index] == b'+' { magnitude } else { -magnitude }
-    } else {
-        return None;
-    };
-
+        };
     let days = days_from_civil(year, month, day);
-    let local_seconds = days
-        .checked_mul(86_400)?
-        .checked_add(hour * 3600 + minute * 60 + second)?;
-    local_seconds
-        .checked_sub(offset_seconds)?
-        .checked_mul(1000)?
-        .checked_add(millis)
+    let local_seconds = days.checked_mul(86_400)?.checked_add(hour * 3600 + minute * 60 + second)?;
+    local_seconds.checked_sub(offset_seconds)?.checked_mul(1000)?.checked_add(millis)
 }
 
 fn format_rfc3339_utc(timestamp_ms: i64) -> String {
