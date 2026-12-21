@@ -18,8 +18,7 @@ pub const API: &str = "antigravity-http";
 pub const PROVIDER: &str = "google-antigravity-native";
 pub const DEFAULT_ENDPOINT: &str = "https://daily-cloudcode-pa.googleapis.com";
 
-const CLIENT_METADATA: &str =
-    r#"{"ideType":"ANTIGRAVITY","platform":"PLATFORM_UNSPECIFIED","pluginType":"GEMINI"}"#;
+const CLIENT_METADATA: &str = r#"{"ideType":"ANTIGRAVITY","platform":"PLATFORM_UNSPECIFIED","pluginType":"GEMINI"}"#;
 
 pub struct AntigravityNative;
 
@@ -91,12 +90,7 @@ fn safety_settings() -> Value {
 
 fn antigravity_endpoint(model: &Model, options: &StreamOptions) -> String {
     for name in ["CLOUD_CODE_URL", "AGY_CLOUD_CODE_URL", "CODE_ASSIST_ENDPOINT"] {
-        let value = options
-            .env
-            .get(name)
-            .cloned()
-            .or_else(|| std::env::var(name).ok())
-            .unwrap_or_default();
+        let value = options.env.get(name).cloned().or_else(|| std::env::var(name).ok()).unwrap_or_default();
         if !value.trim().is_empty() {
             return value.trim().trim_end_matches('/').to_string();
         }
@@ -110,16 +104,9 @@ fn antigravity_endpoint(model: &Model, options: &StreamOptions) -> String {
 }
 
 fn project_hint(options: &StreamOptions) -> Option<String> {
-    ["GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_PROJECT_ID"]
-        .iter()
-        .find_map(|name| {
-            options
-                .env
-                .get(*name)
-                .cloned()
-                .or_else(|| std::env::var(name).ok())
-                .filter(|value| !value.trim().is_empty())
-        })
+    ["GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_PROJECT_ID"].iter().find_map(|name| {
+        options.env.get(*name).cloned().or_else(|| std::env::var(name).ok()).filter(|value| !value.trim().is_empty())
+    })
 }
 
 fn antigravity_headers(
@@ -168,24 +155,18 @@ async fn load_code_assist_project(
         headers: antigravity_headers(token, "application/json", model, options),
         body,
     };
-    let config = SendConfig {
-        max_retries: options.max_retries.unwrap_or(0),
-        timeout: None,
-        report: ResponseReport::Never,
-    };
+    let config =
+        SendConfig { max_retries: options.max_retries.unwrap_or(0), timeout: None, report: ResponseReport::Never };
     let response = send(&request, model, options, &config)
         .await
         .map_err(|error| format!("Antigravity loadCodeAssist request failed: {error}"))?;
     let status = response.status();
-    let raw = response
-        .text()
-        .await
-        .map_err(|error| format!("Read Antigravity loadCodeAssist response: {error}"))?;
+    let raw = response.text().await.map_err(|error| format!("Read Antigravity loadCodeAssist response: {error}"))?;
     if !status.is_success() {
         return Err(format!("Antigravity loadCodeAssist returned {status}: {raw}"));
     }
-    let loaded: Value = serde_json::from_str(&raw)
-        .map_err(|error| format!("Decode Antigravity loadCodeAssist response: {error}"))?;
+    let loaded: Value =
+        serde_json::from_str(&raw).map_err(|error| format!("Decode Antigravity loadCodeAssist response: {error}"))?;
     loaded["cloudaicompanionProject"]
         .as_str()
         .filter(|project| !project.trim().is_empty())
@@ -225,13 +206,9 @@ mod tests {
     #[test]
     fn model_base_url_is_used_when_no_endpoint_override_exists() {
         let model = Model { base_url: "https://custom.example/".into(), ..Model::default() };
-        assert_eq!(
-            antigravity_endpoint(&model, &StreamOptions::default()),
-            "https://custom.example"
-        );
+        assert_eq!(antigravity_endpoint(&model, &StreamOptions::default()), "https://custom.example");
     }
 }
-
 
 #[cfg(test)]
 mod stream_tests {
@@ -278,10 +255,7 @@ mod stream_tests {
             messages: vec![Message::user("hello")],
             ..Context::default()
         };
-        let options = StreamOptions {
-            api_key: Some("test-google-access-token".into()),
-            ..StreamOptions::default()
-        };
+        let options = StreamOptions { api_key: Some("test-google-access-token".into()), ..StreamOptions::default() };
 
         let (events, message) = collect(AntigravityNative.stream(&model, &context, options)).await;
         assert_eq!(message.stop_reason, StopReason::Stop);

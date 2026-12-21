@@ -67,11 +67,7 @@ impl OAuthAuth for ExternalCredentialOAuth {
         }))
     }
 
-    async fn refresh(
-        &self,
-        credential: &OAuthCredential,
-        _cancel: CancellationToken,
-    ) -> AuthResult<OAuthCredential> {
+    async fn refresh(&self, credential: &OAuthCredential, _cancel: CancellationToken) -> AuthResult<OAuthCredential> {
         Ok(OAuthCredential {
             access: "refreshed-external-access".into(),
             expires: now_ms() + 3_600_000,
@@ -116,16 +112,11 @@ async fn external_oauth_credentials_are_discovered_without_copying_to_auth_json(
     let resolver = AuthResolver::new(
         credentials.clone(),
         Arc::new(|provider| {
-            (provider == "external-google")
-                .then(|| Arc::new(ExternalCredentialOAuth) as Arc<dyn OAuthAuth>)
+            (provider == "external-google").then(|| Arc::new(ExternalCredentialOAuth) as Arc<dyn OAuthAuth>)
         }),
     );
 
-    let resolved = resolver
-        .resolve("external-google", &AuthOverrides::default())
-        .await
-        .unwrap()
-        .unwrap();
+    let resolved = resolver.resolve("external-google", &AuthOverrides::default()).await.unwrap().unwrap();
     assert_eq!(resolved.auth.api_key.as_deref(), Some("external-access"));
     assert_eq!(resolved.source.as_deref(), Some("external OAuth credential"));
     assert!(credentials.read("external-google").await.unwrap().is_none());

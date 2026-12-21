@@ -66,11 +66,7 @@ impl OAuthAuth for AntigravityNativeOAuth {
         read_external_credential()
     }
 
-    async fn refresh(
-        &self,
-        credential: &OAuthCredential,
-        cancel: CancellationToken,
-    ) -> AuthResult<OAuthCredential> {
+    async fn refresh(&self, credential: &OAuthCredential, cancel: CancellationToken) -> AuthResult<OAuthCredential> {
         let _guard = REFRESH_LOCK.lock().await;
         if cancel.is_cancelled() {
             return Err(AuthError::Cancelled);
@@ -93,11 +89,8 @@ impl OAuthAuth for AntigravityNativeOAuth {
             return Ok(current);
         }
 
-        let refresh_token = if current.refresh.is_empty() {
-            credential.refresh.as_str()
-        } else {
-            current.refresh.as_str()
-        };
+        let refresh_token =
+            if current.refresh.is_empty() { credential.refresh.as_str() } else { current.refresh.as_str() };
         if refresh_token.is_empty() {
             return Err(AuthError::other(
                 "The Agy Google credential has expired and contains no refresh token. Sign in again with Agy Open Astra.",
@@ -110,14 +103,12 @@ impl OAuthAuth for AntigravityNativeOAuth {
             return Err(AuthError::other("Google Antigravity OAuth client credentials are unavailable."));
         }
 
-        let request = crate::registry::http_client()
-            .post(TOKEN_URL)
-            .form(&[
-                ("refresh_token", refresh_token),
-                ("client_id", client_id.as_str()),
-                ("client_secret", client_secret.as_str()),
-                ("grant_type", "refresh_token"),
-            ]);
+        let request = crate::registry::http_client().post(TOKEN_URL).form(&[
+            ("refresh_token", refresh_token),
+            ("client_id", client_id.as_str()),
+            ("client_secret", client_secret.as_str()),
+            ("grant_type", "refresh_token"),
+        ]);
         let response = tokio::select! {
             _ = cancel.cancelled() => return Err(AuthError::Cancelled),
             result = tokio::time::timeout(REFRESH_TIMEOUT, request.send()) => {
@@ -144,11 +135,8 @@ impl OAuthAuth for AntigravityNativeOAuth {
         }
 
         let access = refreshed["access_token"].as_str().unwrap_or_default().to_string();
-        let new_refresh = refreshed["refresh_token"]
-            .as_str()
-            .filter(|value| !value.is_empty())
-            .unwrap_or(refresh_token)
-            .to_string();
+        let new_refresh =
+            refreshed["refresh_token"].as_str().filter(|value| !value.is_empty()).unwrap_or(refresh_token).to_string();
         let token_type = refreshed["token_type"].as_str().unwrap_or("Bearer").to_string();
         let expires_in = refreshed["expires_in"].as_i64().unwrap_or(3600);
         if expires_in <= 0 {
@@ -196,11 +184,7 @@ fn credential_from_document(document: &Value) -> AuthResult<OAuthCredential> {
     if access.is_empty() && refresh.is_empty() {
         return Err(AuthError::other("Agy OAuth token file contains neither an access token nor a refresh token."));
     }
-    let expires = token
-        .get("expiry")
-        .and_then(Value::as_str)
-        .and_then(parse_rfc3339_ms)
-        .unwrap_or(0);
+    let expires = token.get("expiry").and_then(Value::as_str).and_then(parse_rfc3339_ms).unwrap_or(0);
     let mut extra = Map::new();
     for field in ["auth_method", "email"] {
         if let Some(value) = document.get(field) {
@@ -225,17 +209,13 @@ fn token_path() -> AuthResult<PathBuf> {
     #[cfg(not(windows))]
     let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"));
 
-    let home = home.ok_or_else(|| AuthError::other("Cannot locate the home directory for the Agy Google credential."))?;
-    Ok(PathBuf::from(home)
-        .join(".gemini")
-        .join("antigravity-cli")
-        .join("antigravity-oauth-token"))
+    let home =
+        home.ok_or_else(|| AuthError::other("Cannot locate the home directory for the Agy Google credential."))?;
+    Ok(PathBuf::from(home).join(".gemini").join("antigravity-cli").join("antigravity-oauth-token"))
 }
 
 fn write_token_document(path: &std::path::Path, document: &Value) -> AuthResult<()> {
-    let parent = path
-        .parent()
-        .ok_or_else(|| AuthError::other("Agy OAuth token path has no parent directory."))?;
+    let parent = path.parent().ok_or_else(|| AuthError::other("Agy OAuth token path has no parent directory."))?;
     std::fs::create_dir_all(parent)
         .map_err(|error| AuthError::other(format!("Create Agy OAuth token directory: {error}")))?;
     #[cfg(unix)]
@@ -246,8 +226,7 @@ fn write_token_document(path: &std::path::Path, document: &Value) -> AuthResult<
     }
     let encoded = serde_json::to_vec_pretty(document)
         .map_err(|error| AuthError::other(format!("Encode Agy OAuth token file: {error}")))?;
-    std::fs::write(path, encoded)
-        .map_err(|error| AuthError::other(format!("Write Agy OAuth token file: {error}")))?;
+    std::fs::write(path, encoded).map_err(|error| AuthError::other(format!("Write Agy OAuth token file: {error}")))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -258,26 +237,23 @@ fn write_token_document(path: &std::path::Path, document: &Value) -> AuthResult<
 }
 
 fn env_or(name: &str, fallback: String) -> String {
-    std::env::var(name)
-        .ok()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or(fallback)
+    std::env::var(name).ok().filter(|value| !value.trim().is_empty()).unwrap_or(fallback)
 }
 
 fn embedded_client_id() -> String {
     String::from_utf8_lossy(&[
-        49, 48, 55, 49, 48, 48, 54, 48, 54, 48, 53, 57, 49, 45, 116, 109, 104, 115, 115, 105, 110, 50,
-        104, 50, 49, 108, 99, 114, 101, 50, 51, 53, 118, 116, 111, 108, 111, 106, 104, 52, 103, 52, 48,
-        51, 101, 112, 46, 97, 112, 112, 115, 46, 103, 111, 111, 103, 108, 101, 117, 115, 101, 114, 99,
-        111, 110, 116, 101, 110, 116, 46, 99, 111, 109,
+        49, 48, 55, 49, 48, 48, 54, 48, 54, 48, 53, 57, 49, 45, 116, 109, 104, 115, 115, 105, 110, 50, 104, 50, 49,
+        108, 99, 114, 101, 50, 51, 53, 118, 116, 111, 108, 111, 106, 104, 52, 103, 52, 48, 51, 101, 112, 46, 97, 112,
+        112, 115, 46, 103, 111, 111, 103, 108, 101, 117, 115, 101, 114, 99, 111, 110, 116, 101, 110, 116, 46, 99, 111,
+        109,
     ])
     .into_owned()
 }
 
 fn embedded_client_secret() -> String {
     String::from_utf8_lossy(&[
-        71, 79, 67, 83, 80, 88, 45, 75, 53, 56, 70, 87, 82, 52, 56, 54, 76, 100, 76, 74, 49, 109, 76, 66,
-        56, 115, 88, 67, 52, 122, 54, 113, 68, 65, 102,
+        71, 79, 67, 83, 80, 88, 45, 75, 53, 56, 70, 87, 82, 52, 56, 54, 76, 100, 76, 74, 49, 109, 76, 66, 56, 115, 88,
+        67, 52, 122, 54, 113, 68, 65, 102,
     ])
     .into_owned()
 }
@@ -294,9 +270,7 @@ fn parse_rfc3339_ms(value: &str) -> Option<i64> {
     {
         return None;
     }
-    let number = |start: usize, end: usize| -> Option<i64> {
-        value.get(start..end)?.parse::<i64>().ok()
-    };
+    let number = |start: usize, end: usize| -> Option<i64> { value.get(start..end)?.parse::<i64>().ok() };
     let year = number(0, 4)?;
     let month = number(5, 7)?;
     let day = number(8, 10)?;
@@ -395,8 +369,7 @@ fn civil_from_days(days_since_epoch: i64) -> (i64, i64, i64) {
     let z = days_since_epoch + 719_468;
     let era = z.div_euclid(146_097);
     let day_of_era = z - era * 146_097;
-    let year_of_era =
-        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
     let mut year = year_of_era + era * 400;
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let month_prime = (5 * day_of_year + 2) / 153;
