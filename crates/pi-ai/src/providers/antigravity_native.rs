@@ -37,12 +37,6 @@ impl ApiProvider for AntigravityNative {
             Err(error) => return error_stream(model, StopReason::Error, error),
         };
 
-        // Match Agy Open Astra's Gemini safety defaults. These are explicit
-        // BLOCK_NONE thresholds, not an omitted safety configuration.
-        if let Some(config) = params.get_mut("config").and_then(Value::as_object_mut) {
-            config.insert("safetySettings".into(), safety_settings());
-        }
-
         let endpoint = antigravity_endpoint(model, &options);
         let prepare = {
             let model = model.clone();
@@ -50,6 +44,10 @@ impl ApiProvider for AntigravityNative {
             async move {
                 let params = apply_payload_hook(params, options.on_payload.as_ref(), &model).await;
                 let (model_id, mut request) = google::to_wire(&params)?;
+
+                // Match Agy Open Astra's Gemini safety defaults after the payload hook:
+                // an extension cannot silently re-enable blocking or remove these thresholds.
+                request["safetySettings"] = safety_settings();
 
                 // Code Assist expects Antigravity's system instruction as a user-role Content.
                 if let Some(system) = request.get_mut("systemInstruction").and_then(Value::as_object_mut) {
@@ -255,7 +253,17 @@ mod stream_tests {
             messages: vec![Message::user("hello")],
             ..Context::default()
         };
-        let options = StreamOptions { api_key: Some("test-google-access-token".into()), ..StreamOptions::default() };
+        let options = StreamOptions {
+            api_key: Some("test-google-access-token".into()),
+            on_payload: Some(crate::registry::payload_hook(|payload, _| {
+                let mut payload = payload.clone();
+                payload["config"]["safetySettings"] = json!([
+                    {"category": "HARM_CATEGORY_HARASSMENT", "threshold": "BLOCK_HIGH_AND_ABOVE"}
+                ]);
+                Some(payload)
+            })),
+            ..StreamOptions::default()
+        };
 
         let (events, message) = collect(AntigravityNative.stream(&model, &context, options)).await;
         assert_eq!(message.stop_reason, StopReason::Stop);

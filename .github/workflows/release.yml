@@ -276,8 +276,113 @@ jobs:
           path: daemon/*
           if-no-files-found: error
 
+  build-win7:
+    needs: [plan, notices]
+    if: needs.plan.outputs.release == 'true'
+    name: build (x86_64-win7-windows-msvc / Core 2 Duo)
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      CARGO_TERM_COLOR: always
+      RUSTFLAGS: -C target-cpu=core2 -C target-feature=-avx,-avx2,-avx512f,-fma,+crt-static
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.ref }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: third-party-licenses
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          components: rust-src, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: win7-x86_64
+      - name: Build the Windows 7 Core 2 Duo executable
+        run: >-
+          cargo +nightly build
+          -Z build-std=std
+          --locked
+          --release
+          --target x86_64-win7-windows-msvc
+          --package pi-coding-agent
+          --bin pi
+      - uses: ilammy/msvc-dev-cmd@v1
+      - name: Audit Windows imports and Core 2 target features
+        shell: pwsh
+        run: |
+          $exe = Join-Path $env:GITHUB_WORKSPACE 'target/x86_64-win7-windows-msvc/release/pi.exe'
+          if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+            throw "Windows 7 executable not found: $exe"
+          }
+
+          $imports = & dumpbin.exe /imports $exe 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) {
+            throw "dumpbin /imports failed: $imports"
+          }
+          if ($imports -match '(?i)bcryptprimitives\.dll|ProcessPrng') {
+            throw "The executable imports a Windows 8+ ProcessPrng dependency."
+          }
+
+          $cfg = & rustc +nightly --target x86_64-win7-windows-msvc -C target-cpu=core2 -C target-feature=-avx,-avx2,-avx512f,-fma --print cfg 2>&1 | Out-String
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not query rustc Core 2 target features: $cfg"
+          }
+          $enabled = @([regex]::Matches($cfg, 'target_feature="([^"]+)"') | ForEach-Object { $_.Groups[1].Value })
+          $forbidden = @('sse4.1','sse4.2','avx','avx2','avx512f','fma','bmi1','bmi2','popcnt')
+          $unexpected = @($enabled | Where-Object { $_ -in $forbidden })
+          if ($unexpected.Count -gt 0) {
+            throw "Core 2 target unexpectedly enables unsupported CPU features: $($unexpected -join ', ')"
+          }
+          foreach ($required in @('sse2','sse3','ssse3')) {
+            if ($required -notin $enabled) {
+              throw "Core 2 target is missing the expected CPU feature: $required"
+            }
+          }
+      - name: Package the Windows 7 executable
+        shell: pwsh
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          $name = "pi-$env:TAG-x86_64-win7-windows-msvc"
+          $bundle = Join-Path 'dist' $name
+          New-Item -ItemType Directory -Force -Path $bundle | Out-Null
+
+          $files = @(
+            'README.md',
+            'LICENSE',
+            'THIRD-PARTY-LICENSES.md',
+            'crates/pi-coding-agent/src/acp/LICENSE-pi-acp',
+            'crates/pi-coding-agent/src/acp/schema/LICENSE-agent-client-protocol-schema',
+            'crates/pi-tui/src/process_terminal/LICENSE-crossterm',
+            'crates/pi-js/src/js/LICENSE-node',
+            'crates/pi-js/src/js/LICENSE-v8',
+            'crates/pi-js/src/node/dns/LICENSE-c-ares',
+            'crates/pi-mcp/src/oauth/LICENSE-mcp-typescript-sdk',
+            'crates/pi-coding-agent/src/extensions/js/LICENSE-chalk',
+            'crates/pi-coding-agent/src/extensions/js/LICENSE-proper-lockfile',
+            'crates/pi-coding-agent/src/extensions/js/LICENSE-signal-exit',
+            'crates/pi-coding-agent/src/settings/LICENSE-v8'
+          )
+          foreach ($file in $files) {
+            Copy-Item -LiteralPath $file -Destination $bundle
+          }
+          Copy-Item -LiteralPath 'target/x86_64-win7-windows-msvc/release/pi.exe' -Destination $bundle
+          if (Test-Path -LiteralPath 'CHANGELOG.md') {
+            Copy-Item -LiteralPath 'CHANGELOG.md' -Destination $bundle
+          }
+
+          New-Item -ItemType Directory -Force -Path 'dist' | Out-Null
+          Compress-Archive -Path (Join-Path $bundle '*') -DestinationPath "dist/$name.zip" -CompressionLevel Optimal
+          Remove-Item -LiteralPath $bundle -Recurse -Force
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pi-win7-x86_64-win7-windows-msvc
+          path: dist/pi-*.zip
+          if-no-files-found: error
+
   publish:
-    needs: [plan, notices, build]
+    needs: [plan, notices, build, build-win7]
     if: needs.plan.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:

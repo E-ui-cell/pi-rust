@@ -41,6 +41,20 @@ To log in to Google Antigravity:
 
 [Subscription providers](../../../docs/providers/subscription-providers.md) has the protocol details.
 
+## Google Antigravity native HTTP (pi-rust extension)
+
+`google-antigravity-native` is a separate, direct HTTP route to Google's Antigravity Code Assist service. It does not start or depend on the Antigravity ACP server used by `google-antigravity`.
+
+When Agy Open Astra is already signed in, pi discovers its existing OAuth token automatically at `~/.gemini/antigravity-cli/antigravity-oauth-token` (on Windows: `%USERPROFILE%\.gemini\antigravity-cli\antigravity-oauth-token`). pi refreshes an expiring token in that same file; it does not copy the credential into pi's `auth.json` or require a second Google sign-in.
+
+Select a native model explicitly:
+
+```sh
+pi --model google-antigravity-native/gemini-3.8-flash
+```
+
+The native provider sends explicit `BLOCK_NONE` thresholds for harassment, hate speech, sexually explicit content, and dangerous content, matching Agy Open Astra's default Gemini safety settings. This only describes those four Gemini API thresholds; it is not a claim that every separate service-side policy is disabled.
+
 ## ACP agents (pi-rust extension)
 
 Kiro CLI, Amp, and the agents of the ACP registry run as providers with the API `acp`. Install and manage them with `/acp`. See [ACP agents](acp-providers.md).

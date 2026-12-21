@@ -22,7 +22,7 @@ Website and documentation: [pi-rust.com](https://pi-rust.com).
 
 ## Why this downstream fork exists
 
-This fork keeps a Windows 7 x64 build path tuned for the Intel Core 2 Duo baseline. The `win7` branch carries the older-target build configuration, Windows console input/output compatibility work, native CMD support, and CI checks for the target executable and CPU feature baseline. The Windows 7 test report for this fork is from a VxKex environment; it should not be read as a claim that every Windows 7 console host supports the full modern VT colour set.
+This downstream fork keeps a Windows 7 x64 build path tuned for the Intel Core 2 Duo baseline. The `win7` branch carries the older-target build configuration, Windows console input/output work, native CMD support, and CI checks for the target executable and CPU feature baseline. The original Pi binary was already observed running on Windows 7 with VxKex before this porting work; that baseline observation is separate from the changes in this branch. This fork does not claim that VxKex upgrades the Windows 7 console host or that every Windows 7 console supports the full modern VT colour set.
 
 The fork also adds a native Google Antigravity Code Assist HTTP provider adapted from [Agy Open Astra](https://github.com/E-ui-cell/agy-open-astra). It is deliberately separate from pi-rust's existing `google-antigravity` ACP provider: select `google-antigravity-native` for the direct HTTP route. It automatically reads and refreshes the existing Agy credential at `~/.gemini/antigravity-cli/antigravity-oauth-token`; no second Google login or credential copy is required. The native provider uses Agy Open Astra's four explicit Gemini `BLOCK_NONE` safety thresholds.
 
@@ -82,7 +82,7 @@ Run `pi --help` to see all options. In interactive mode, type `/` to see the com
 | [Interactive commands](crates/pi-coding-agent/docs/commands.md) | `/diff`, `/context`, `/export`, `/init`, `/review`, `/undo`, `/retry`, and prompt history |
 | [CLI commands and flags](crates/pi-coding-agent/docs/cli.md) | `pi completion`, `pi doctor`, `pi sessions`, `pi stats`, run limits, structured output, and `pi extensions` |
 | [Extension marketplace](crates/pi-coding-agent/docs/marketplace.md) | Find, install, update, and remove native Rust extensions |
-| [Providers](crates/pi-coding-agent/docs/providers.md) | Wire protocols, logins, Cursor, Google Antigravity, `disabledProviders`, OpenRouter, and account model lists |
+| [Providers](crates/pi-coding-agent/docs/providers.md) | Wire protocols, logins, Cursor, Google Antigravity ACP and native HTTP, `disabledProviders`, OpenRouter, and account model lists |
 | [Status line](crates/pi-coding-agent/docs/status-line.md) | The `marketplace:statusline` extension and the move from the built-in status line |
 | [Terminal](crates/pi-coding-agent/docs/terminal.md) | Themes, notifications, and the `marketplace:iterm2` extension |
 | [ACP mode](crates/pi-coding-agent/docs/acp.md) | `pi --mode acp` for Zed and other editors |

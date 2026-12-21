@@ -377,6 +377,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reads_the_agy_open_astra_token_file_shape() {
+        let document = serde_json::json!({
+            "auth_method": "consumer",
+            "email": "user@example.invalid",
+            "token": {
+                "access_token": "test-access-token",
+                "refresh_token": "test-refresh-token",
+                "token_type": "Bearer",
+                "expiry": "2026-12-21T12:34:56.123Z"
+            }
+        });
+
+        let credential = credential_from_document(&document).unwrap();
+        assert_eq!(credential.access, "test-access-token");
+        assert_eq!(credential.refresh, "test-refresh-token");
+        assert_eq!(credential.expires, parse_rfc3339_ms("2026-12-21T12:34:56.123Z").unwrap());
+        assert_eq!(credential.extra["auth_method"], "consumer");
+        assert_eq!(credential.extra["email"], "user@example.invalid");
+        assert_eq!(credential.extra["token_type"], "Bearer");
+    }
+
+    #[test]
+    fn rejects_an_agy_token_file_without_either_token() {
+        let document = serde_json::json!({
+            "token": { "access_token": "", "refresh_token": "" }
+        });
+        assert!(credential_from_document(&document).is_err());
+    }
+
+    #[test]
     fn rfc3339_timestamp_parser_handles_offsets_and_fractional_seconds() {
         let utc = parse_rfc3339_ms("2026-12-21T12:34:56.123Z").unwrap();
         let offset = parse_rfc3339_ms("2026-12-21T14:34:56.123+02:00").unwrap();

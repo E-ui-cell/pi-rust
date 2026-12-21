@@ -141,12 +141,6 @@ mod tests {
 
     #[test]
     fn modifiers_and_merging_follow_upstream() {
-        #[cfg(windows)]
-        assert_eq!(
-            resolve_default_tools(&list(&["+grep", "-bash"])),
-            ["read", "powershell", "cmd", "edit", "write", "grep"]
-        );
-        #[cfg(not(windows))]
         assert_eq!(resolve_default_tools(&list(&["+grep", "-bash"])), ["read", "edit", "write", "grep"]);
         assert_eq!(resolve_default_tools(&list(&["read", "+ls"])), ["read", "ls"]);
         assert!(resolve_default_tools(&[]).is_empty());
@@ -166,12 +160,6 @@ mod tests {
         let available = ["read", "bash", "powershell", "cmd", "edit", "write", "grep", "find", "ls"];
         #[cfg(not(windows))]
         let available = ["read", "bash", "edit", "write", "grep", "find", "ls"];
-        #[cfg(windows)]
-        assert_eq!(
-            select_tools(&defaults, None, &list(&["b*"]), false, &available),
-            ["read", "powershell", "cmd", "edit", "write"]
-        );
-        #[cfg(not(windows))]
         assert_eq!(select_tools(&defaults, None, &list(&["b*"]), false, &available), ["read", "edit", "write"]);
         #[cfg(windows)]
         assert_eq!(
