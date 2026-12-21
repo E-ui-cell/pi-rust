@@ -249,8 +249,8 @@ where
     let mut handler = GoogleStream::new(label);
     if one_shot_response {
         let raw = response.text().await.map_err(|error| format!("Read {label} response body: {error}"))?;
-        let chunk: Value = serde_json::from_str(&raw)
-            .map_err(|error| format!("exception parsing {label} response {raw}. {error}"))?;
+        let chunk: Value =
+            serde_json::from_str(&raw).map_err(|error| format!("exception parsing {label} response {raw}. {error}"))?;
         if let Some(hook) = &options.on_provider_stream_event {
             hook(&chunk, model);
         }
@@ -264,8 +264,8 @@ where
             if data.is_empty() {
                 continue;
             }
-            let chunk: Value =
-                serde_json::from_str(data).map_err(|error| format!("exception parsing stream chunk {data}. {error}"))?;
+            let chunk: Value = serde_json::from_str(data)
+                .map_err(|error| format!("exception parsing stream chunk {data}. {error}"))?;
             let chunk = if antigravity_envelope { normalize_antigravity_chunk(chunk) } else { chunk };
             handler.chunk(out, model, &chunk)?;
         }
