@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::{MODEL_LIST_TIMEOUT, ModelListContext, Personalized};
 use crate::providers::antigravity_acp::with_levels;
 use crate::providers::antigravity_native::{
-    antigravity_user_agent, cached_code_assist_project, remember_code_assist_project, API_CLIENT, CLIENT_METADATA,
+    API_CLIENT, CLIENT_METADATA, antigravity_user_agent, cached_code_assist_project, remember_code_assist_project,
 };
 use crate::types::Model;
 
@@ -163,11 +163,7 @@ fn normalize_model_id(value: &str) -> Option<String> {
 fn listed_model(value: &Value, map_key: Option<&str>) -> Option<ListedModel> {
     if let Some(text) = value.as_str() {
         let id = map_key.and_then(normalize_model_id).or_else(|| normalize_model_id(text))?;
-        return Some(ListedModel {
-            name: None,
-            id,
-            ..ListedModel::default()
-        });
+        return Some(ListedModel { name: None, id, ..ListedModel::default() });
     }
     let object = value.as_object()?;
     let raw_id = map_key.map(str::to_string).or_else(|| {
@@ -287,9 +283,7 @@ pub(crate) async fn personalize_antigravity_native_catalog(
         load_body["metadata"] = metadata;
     }
 
-    let project = if let Some(project) =
-        cached_code_assist_project(&endpoint, token, project_override.as_deref())
-    {
+    let project = if let Some(project) = cached_code_assist_project(&endpoint, token, project_override.as_deref()) {
         project
     } else {
         let Some(loaded) = code_assist_post(context, token, &endpoint, "loadCodeAssist", load_body).await? else {

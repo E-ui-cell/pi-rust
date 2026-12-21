@@ -39,8 +39,7 @@ struct ProjectCacheKey {
     project_hint: Option<String>,
 }
 
-static PROJECT_CACHE: LazyLock<Mutex<HashMap<ProjectCacheKey, String>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+static PROJECT_CACHE: LazyLock<Mutex<HashMap<ProjectCacheKey, String>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn project_cache_key(endpoint: &str, token: &str, project_hint: Option<&str>) -> ProjectCacheKey {
     let mut hasher = DefaultHasher::new();
@@ -54,21 +53,12 @@ fn project_cache_key(endpoint: &str, token: &str, project_hint: Option<&str>) ->
 
 /// Project IDs are cached per endpoint, credential fingerprint and explicit project override.
 /// The raw OAuth token is never retained as a cache key.
-pub(crate) fn cached_code_assist_project(
-    endpoint: &str,
-    token: &str,
-    project_hint: Option<&str>,
-) -> Option<String> {
+pub(crate) fn cached_code_assist_project(endpoint: &str, token: &str, project_hint: Option<&str>) -> Option<String> {
     let key = project_cache_key(endpoint, token, project_hint);
     PROJECT_CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&key).cloned()
 }
 
-pub(crate) fn remember_code_assist_project(
-    endpoint: &str,
-    token: &str,
-    project_hint: Option<&str>,
-    project: &str,
-) {
+pub(crate) fn remember_code_assist_project(endpoint: &str, token: &str, project_hint: Option<&str>, project: &str) {
     let key = project_cache_key(endpoint, token, project_hint);
     let mut cache = PROJECT_CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
     if cache.len() >= 32 && !cache.contains_key(&key) {
@@ -391,7 +381,10 @@ mod stream_tests {
         let generation = server.request().await;
         assert_eq!(generation.path, "/v1internal:streamGenerateContent?alt=sse");
         assert_eq!(generation.headers["accept"], "text/event-stream");
-        assert!(generation.headers["user-agent"].contains("arch=amd64") || generation.headers["user-agent"].contains("arch=arm64"));
+        assert!(
+            generation.headers["user-agent"].contains("arch=amd64")
+                || generation.headers["user-agent"].contains("arch=arm64")
+        );
         assert_eq!(generation.headers["client-metadata"], CLIENT_METADATA);
         let envelope = generation.json();
         assert_eq!(envelope["project"], "consumer-project");
