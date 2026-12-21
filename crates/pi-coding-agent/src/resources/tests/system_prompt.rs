@@ -77,11 +77,21 @@ fn renders_structure_tools_and_rules() {
     assert!(!prompt.contains("- other"));
 
     assert!(render(&options(&["powershell"])).contains("Use PowerShell for file operations and Windows automation"));
-    assert!(render(&options(&["bash", "powershell"])).contains("Use Bash for POSIX commands and PowerShell for Windows automation"));
+    assert!(
+        render(&options(&["bash", "powershell"]))
+            .contains("Use Bash for POSIX commands and PowerShell for Windows automation")
+    );
     assert!(render(&options(&["cmd"])).contains("Use CMD for native Windows commands and batch files"));
-    assert!(render(&options(&["bash", "cmd"])).contains("Use Bash for POSIX commands and CMD for Windows batch commands"));
-    assert!(render(&options(&["powershell", "cmd"])).contains("Use PowerShell for Windows automation and CMD for Windows batch commands"));
-    assert!(render(&options(&["bash", "powershell", "cmd"])).contains("Use Bash for POSIX commands, PowerShell for Windows automation, and CMD for Windows batch commands"));
+    assert!(
+        render(&options(&["bash", "cmd"])).contains("Use Bash for POSIX commands and CMD for Windows batch commands")
+    );
+    assert!(
+        render(&options(&["powershell", "cmd"]))
+            .contains("Use PowerShell for Windows automation and CMD for Windows batch commands")
+    );
+    assert!(render(&options(&["bash", "powershell", "cmd"])).contains(
+        "Use Bash for POSIX commands, PowerShell for Windows automation, and CMD for Windows batch commands"
+    ));
     assert!(render(&options(&["bash"])).contains("Use Bash for file operations like ls, rg, find"));
     assert!(!render(&options(&["bash", "grep"])).contains("Use Bash for file operations"));
 
