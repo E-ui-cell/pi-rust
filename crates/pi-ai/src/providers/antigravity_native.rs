@@ -890,3 +890,204 @@ mod stream_tests {
         assert!(envelope["request"].get("safetySettings").is_none());
     }
 }
+
+
+
+#[cfg(test)]
+mod google_search_tests {
+    use super::*;
+    use crate::providers::mock_server::{MockResponse, MockServer};
+
+    fn native_model(server: &MockServer, id: &str) -> Model {
+        Model {
+            id: id.to_string(),
+            name: id.to_string(),
+            api: API.to_string(),
+            provider: PROVIDER.to_string(),
+            base_url: server.base_url.clone(),
+            ..Model::default()
+        }
+    }
+
+    fn grounded_response() -> Value {
+        json!({
+            "traceId": "search-trace-1",
+            "response": {
+                "candidates": [{
+                    "content": {
+                        "role": "model",
+                        "parts": [{"text": "The current answer is supported by the search results."}]
+                    },
+                    "groundingMetadata": {
+                        "webSearchQueries": ["current status of example project"],
+                        "groundingChunks": [
+                            {"web": {"uri": "https://example.org/status", "title": "Example status"}},
+                            {"web": {"uri": "https://example.org/status", "title": "Duplicate URL"}},
+                            {"web": {"uri": "https://docs.example.org/current", "title": "Current documentation"}}
+                        ]
+                    }
+                }]
+            }
+        })
+    }
+
+    #[tokio::test]
+    async fn sends_gemma_google_search_payload_and_returns_only_grounded_sources() {
+        let selected = "gemini-3.5-flash-lite";
+        let server = MockServer::sequence(vec![
+            MockResponse::json(&json!({"cloudaicompanionProject": "consumer-project"})),
+            MockResponse::json(&json!({
+                "webSearchModelIds": [selected, "gemini-3.1-flash-lite"]
+            })),
+            MockResponse::json(&grounded_response()),
+        ])
+        .await;
+        let model = native_model(&server, selected);
+
+        let result = google_search_with_env(
+            &model,
+            "test-antigravity-token",
+            "current status of example project",
+            CancellationToken::new(),
+            Default::default(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(result.search_model, selected);
+        assert_eq!(result.query, "current status of example project");
+        assert_eq!(result.search_queries, ["current status of example project"]);
+        assert!(result.research.contains("The current answer is supported by the search results."));
+        assert_eq!(result.sources.len(), 2);
+        assert_eq!(result.sources[0].title, "Example status");
+        assert_eq!(result.sources[0].uri, "https://example.org/status");
+        assert_eq!(result.sources[1].uri, "https://docs.example.org/current");
+
+        let requests = server.requests();
+        assert_eq!(requests.len(), 3);
+        assert_eq!(requests[0].path, "/v1internal:loadCodeAssist");
+        assert_eq!(requests[0].headers["authorization"], "Bearer test-antigravity-token");
+        assert_eq!(requests[1].path, "/v1internal:fetchAvailableModels");
+        assert_eq!(requests[1].json()["project"], "consumer-project");
+
+        let search = &requests[2];
+        assert_eq!(search.path, "/v1internal:generateContent");
+        assert_eq!(search.headers["content-type"], "application/json");
+        assert_eq!(search.headers["accept"], "application/json");
+        assert_eq!(search.headers["authorization"], "Bearer test-antigravity-token");
+        let envelope = search.json();
+        assert_eq!(envelope["project"], "consumer-project");
+        assert_eq!(envelope["model"], selected);
+        assert_eq!(envelope["requestType"], "agent");
+        assert_eq!(envelope["userAgent"], "antigravity");
+        let request_id = envelope["requestId"].as_str().unwrap();
+        assert!(request_id.starts_with("agent-"));
+        assert_eq!(request_id.len(), 38);
+        assert!(request_id[6..].bytes().all(|byte| byte.is_ascii_hexdigit()));
+        let payload = &envelope["request"];
+        assert_eq!(payload["systemInstruction"]["role"], "user");
+        assert_eq!(payload["tools"], json!([{"googleSearch": {}}]));
+        assert_eq!(payload["toolConfig"]["includeServerSideToolInvocations"], true);
+        assert!(payload.get("safetySettings").is_none());
+        assert!(payload["contents"][0]["parts"][0]["text"].as_str().unwrap().contains(
+            "current status of example project"
+        ));
+    }
+
+    #[tokio::test]
+    async fn other_providers_use_the_configured_search_model_before_account_fallbacks() {
+        let server = MockServer::sequence(vec![
+            MockResponse::json(&json!({"cloudaicompanionProject": "consumer-project"})),
+            MockResponse::json(&json!({
+                "webSearchModelIds": ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"]
+            })),
+            MockResponse::json(&grounded_response()),
+        ])
+        .await;
+        let selected = Model {
+            id: "gpt-test".into(),
+            name: "GPT test".into(),
+            api: "openai-responses".into(),
+            provider: "openai".into(),
+            base_url: "https://api.openai.com/v1".into(),
+            ..Model::default()
+        };
+        let env = [
+            ("AGY_CLOUD_CODE_URL".to_string(), server.base_url.clone()),
+            ("MIRA_SEARCH_MODEL".to_string(), "gemini-3.5-flash-lite".to_string()),
+        ]
+        .into();
+
+        let result = google_search_with_env(
+            &selected,
+            "test-antigravity-token",
+            "current status of example project",
+            CancellationToken::new(),
+            env,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(result.search_model, "gemini-3.5-flash-lite");
+        let requests = server.requests();
+        assert_eq!(requests.len(), 3);
+        assert_eq!(requests[2].json()["model"], "gemini-3.5-flash-lite");
+    }
+
+    #[tokio::test]
+    async fn does_not_return_model_text_without_google_grounding_metadata() {
+        let ungrounded = json!({
+            "response": {
+                "candidates": [{
+                    "content": {
+                        "role": "model",
+                        "parts": [{"text": "This looks like a plausible answer but has no source data."}]
+                    }
+                }]
+            }
+        });
+        let server = MockServer::sequence(vec![
+            MockResponse::json(&json!({"cloudaicompanionProject": "consumer-project"})),
+            MockResponse::json(&json!({"webSearchModelIds": ["gemini-3.5-flash-lite"]})),
+            MockResponse::json(&ungrounded),
+        ])
+        .await;
+        let model = native_model(&server, "gemini-3.5-flash-lite");
+
+        let error = google_search_with_env(
+            &model,
+            "test-antigravity-token",
+            "anything current",
+            CancellationToken::new(),
+            Default::default(),
+        )
+        .await
+        .unwrap_err();
+
+        assert!(error.contains("no Google Search grounding metadata"));
+        assert_eq!(server.requests().len(), 3);
+    }
+
+    #[tokio::test]
+    async fn explicit_empty_search_model_allowlist_fails_without_generation() {
+        let server = MockServer::sequence(vec![
+            MockResponse::json(&json!({"cloudaicompanionProject": "consumer-project"})),
+            MockResponse::json(&json!({"webSearchModelIds": []})),
+        ])
+        .await;
+        let model = native_model(&server, "gemini-3.5-flash-lite");
+
+        let error = google_search_with_env(
+            &model,
+            "test-antigravity-token",
+            "anything current",
+            CancellationToken::new(),
+            Default::default(),
+        )
+        .await
+        .unwrap_err();
+
+        assert!(error.contains("did not advertise any Search-capable"));
+        assert_eq!(server.requests().len(), 2);
+    }
+}
