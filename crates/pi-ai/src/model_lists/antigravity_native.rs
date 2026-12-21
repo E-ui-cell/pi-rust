@@ -7,7 +7,7 @@ use std::collections::HashSet;
 
 use serde_json::{Value, json};
 
-use super::{AccountModelList, MODEL_LIST_TIMEOUT, ModelListContext, Personalized};
+use super::{MODEL_LIST_TIMEOUT, ModelListContext, Personalized};
 use crate::providers::antigravity_acp::with_levels;
 use crate::types::Model;
 
@@ -339,6 +339,7 @@ pub(crate) async fn personalize_antigravity_native_catalog(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::AccountModelList;
     use crate::providers::http_mock::{Reply, RouteServer};
 
     fn native_catalog() -> Vec<Model> {
