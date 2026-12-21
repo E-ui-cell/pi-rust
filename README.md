@@ -26,6 +26,8 @@ This downstream fork keeps a Windows 7 x64 build path tuned for the Intel Core 2
 
 The fork also adds a native Google Antigravity Code Assist API provider adapted from [Agy Open Astra](https://github.com/E-ui-cell/agy-open-astra). It is separate from pi-rust's existing `google-antigravity` ACP provider and uses the unique provider ID `google-antigravity-native`. Its model definitions use the `google-generative-ai` API family, but the provider identity routes requests through Antigravity's `/v1internal` Code Assist methods, not the public Gemini `/models/{id}` endpoint. It discovers the signed-in account's models with `loadCodeAssist` and `fetchAvailableModels`. It automatically reuses and refreshes Agy's credential at `~/.gemini/antigravity-cli/antigravity-oauth-token`; no second Google login or credential copy is required. Like Gemma's Antigravity path, the native provider omits the Gemini Developer API `safetySettings` field from Code Assist requests.
 
+When the Antigravity credential is available, the coding agent also exposes a built-in `web_search` tool. It uses the same account's native Google Search grounding through a separate Code Assist `:generateContent` request with `googleSearch` and `includeServerSideToolInvocations`, and returns the answer only when Google's `groundingMetadata` contains real queries or source URLs.
+
 
 ## Install
 
