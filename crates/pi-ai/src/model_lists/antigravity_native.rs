@@ -338,8 +338,8 @@ pub(crate) async fn personalize_antigravity_native_catalog(
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use super::super::AccountModelList;
+    use super::*;
     use crate::providers::http_mock::{Reply, RouteServer};
 
     fn native_catalog() -> Vec<Model> {
