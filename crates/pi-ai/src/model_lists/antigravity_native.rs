@@ -157,13 +157,12 @@ fn normalize_model_id(value: &str) -> Option<String> {
     if !id.chars().all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.' | '/')) {
         return None;
     }
-    let lower = id.to_ascii_lowercase();
     Some(id.to_string())
 }
 
 fn listed_model(value: &Value, map_key: Option<&str>) -> Option<ListedModel> {
     if let Some(text) = value.as_str() {
-        let id = map_key.map(str::to_string).or_else(|| normalize_model_id(text))?;
+        let id = map_key.and_then(normalize_model_id).or_else(|| normalize_model_id(text))?;
         return Some(ListedModel {
             name: None,
             id,
@@ -450,5 +449,21 @@ mod tests {
         );
         assert_eq!(models[1].reasoning_efforts, ["high", "extra-high"]);
         assert_eq!(models[1].context_window, Some(2_097_152));
+    }
+
+    #[test]
+    fn preserves_all_account_advertised_model_ids_without_local_label_filters() {
+        let catalogue = json!({
+            "models": [
+                {"id": "gemini-3.5-flash-lite", "displayName": "Gemini 3.5 Flash Lite"},
+                {"id": "helper-preview", "displayName": "Chat Helper Preview"},
+                {"id": "tab_flash_lite_preview", "displayName": "Tab Flash Lite Preview"}
+            ]
+        });
+        let models = decode_catalog(&catalogue).unwrap();
+        assert_eq!(
+            models.iter().map(|model| model.id.as_str()).collect::<Vec<_>>(),
+            ["gemini-3.5-flash-lite", "helper-preview", "tab_flash_lite_preview"]
+        );
     }
 }
