@@ -3,10 +3,11 @@
 //! This is separate from google-antigravity (the ACP server). It speaks the
 //! v1internal Code Assist protocol directly and reuses the Agy Open Astra token.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::sync::{LazyLock, Mutex};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
@@ -15,9 +16,11 @@ use crate::providers::common::{HttpRequest, header_map};
 use crate::providers::google;
 use crate::providers::http_stream::{ResponseReport, SendConfig, send};
 use crate::registry::{ApiProvider, StreamOptions};
-use crate::request::apply_payload_hook;
+use crate::request::{SendOptions, apply_payload_hook, post_json};
+use crate::retry::{ProviderRequestError, cancellable_sleep};
 use crate::stream::{AssistantMessageEventStream, error_stream};
 use crate::types::{Context, Model, StopReason};
+use tokio_util::sync::CancellationToken;
 
 /// Model definitions use Pi's Google generative API family while this provider
 /// dispatches them through the Antigravity Code Assist wire protocol.
@@ -27,6 +30,11 @@ pub const API: &str = "google-generative-ai";
 pub const INTERNAL_API: &str = "antigravity-code-assist";
 pub const PROVIDER: &str = "google-antigravity-native";
 pub const DEFAULT_ENDPOINT: &str = "https://daily-cloudcode-pa.googleapis.com/v1internal";
+pub const DEFAULT_SEARCH_MODEL: &str = "gemini-3.1-flash-lite";
+const MAX_SEARCH_OUTPUT_CHARS: usize = 64_000;
+
+const SEARCH_SYSTEM_PROMPT: &str = "You are a web research tool. Use Google Search to investigate the supplied query. Return a concise factual research brief, preserve uncertainty and dates, and include source-specific details. Do not invent sources or claim to have searched unless grounding metadata is returned.";
+const SEARCH_USER_PREFIX: &str = "Search the web for this exact request. Return a concise factual research brief grounded in the search results. Request: ";
 
 pub(crate) const CLIENT_METADATA: &str =
     r#"{"ideType":"ANTIGRAVITY","platform":"PLATFORM_UNSPECIFIED","pluginType":"GEMINI"}"#;
@@ -40,6 +48,23 @@ struct ProjectCacheKey {
 }
 
 static PROJECT_CACHE: LazyLock<Mutex<HashMap<ProjectCacheKey, String>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static SEARCH_MODEL_CACHE: LazyLock<Mutex<HashMap<ProjectCacheKey, Option<Vec<String>>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroundedSearchSource {
+    pub title: String,
+    pub uri: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GroundedSearchResult {
+    pub query: String,
+    pub research: String,
+    pub sources: Vec<GroundedSearchSource>,
+    pub search_queries: Vec<String>,
+    pub search_model: String,
+}
 
 fn project_cache_key(endpoint: &str, token: &str, project_hint: Option<&str>) -> ProjectCacheKey {
     let mut hasher = DefaultHasher::new();
@@ -65,6 +90,56 @@ pub(crate) fn remember_code_assist_project(endpoint: &str, token: &str, project_
         cache.clear();
     }
     cache.insert(key, project.to_string());
+}
+
+/// An absent value means the account did not advertise this field. An empty list means it
+/// explicitly advertised no search models. The outer option indicates whether it was probed.
+pub(crate) fn cached_search_model_ids(
+    endpoint: &str,
+    token: &str,
+    project_hint: Option<&str>,
+) -> Option<Option<Vec<String>>> {
+    let key = project_cache_key(endpoint, token, project_hint);
+    SEARCH_MODEL_CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&key).cloned()
+}
+
+pub(crate) fn remember_search_model_ids(
+    endpoint: &str,
+    token: &str,
+    project_hint: Option<&str>,
+    ids: Option<Vec<String>>,
+) {
+    let key = project_cache_key(endpoint, token, project_hint);
+    let mut cache = SEARCH_MODEL_CACHE.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    if cache.len() >= 32 && !cache.contains_key(&key) {
+        cache.clear();
+    }
+    cache.insert(key, ids);
+}
+
+/// Parse the account capability field while preserving absent, null, and explicitly empty values.
+pub(crate) fn web_search_model_ids(catalog: &Value) -> Option<Vec<String>> {
+    let field = catalog.get("webSearchModelIds")?;
+    if field.is_null() {
+        return None;
+    }
+    let values: Vec<&Value> = match field {
+        Value::Array(values) => values.iter().collect(),
+        Value::String(_) => vec![field],
+        _ => Vec::new(),
+    };
+    Some(
+        values
+            .into_iter()
+            .filter_map(Value::as_str)
+            .filter_map(normalize_search_model_id)
+            .collect(),
+    )
+}
+
+fn normalize_search_model_id(value: &str) -> Option<String> {
+    let value = value.trim().strip_prefix("models/").unwrap_or(value.trim()).trim();
+    (!value.is_empty() && !value.chars().any(char::is_whitespace)).then(|| value.to_string())
 }
 
 /// Match the Go/PowerShell Antigravity client identity values, not Rust target spellings.
@@ -144,7 +219,13 @@ impl ApiProvider for AntigravityNative {
                 let url = format!("{endpoint}:streamGenerateContent?alt=sse");
                 Ok(HttpRequest {
                     url,
-                    headers: antigravity_headers(&token, "text/event-stream", &model, &options),
+                    headers: antigravity_headers(
+                        &token,
+                        "application/json; charset=utf-8",
+                        "text/event-stream",
+                        &model,
+                        &options,
+                    ),
                     body: envelope,
                 })
             }
@@ -190,12 +271,13 @@ fn project_hint(options: &StreamOptions) -> Option<String> {
 
 fn antigravity_headers(
     token: &str,
+    content_type: &str,
     accept: &str,
     model: &Model,
     options: &StreamOptions,
 ) -> reqwest::header::HeaderMap {
     let defaults = vec![
-        ("Content-Type", "application/json; charset=utf-8".to_string()),
+        ("Content-Type", content_type.to_string()),
         ("Accept", accept.to_string()),
         ("Authorization", format!("Bearer {token}")),
         ("User-Agent", antigravity_user_agent()),
@@ -229,7 +311,7 @@ async fn load_code_assist_project(
 
     let request = HttpRequest {
         url: format!("{endpoint}:loadCodeAssist"),
-        headers: antigravity_headers(token, "application/json", model, options),
+        headers: antigravity_headers(token, "application/json", "application/json", model, options),
         body,
     };
     let config =
@@ -254,6 +336,430 @@ async fn load_code_assist_project(
         })?;
     remember_code_assist_project(endpoint, token, explicit_project.as_deref(), &project);
     Ok(project)
+}
+
+
+fn preferred_search_model(selected_model: &Model, options: &StreamOptions) -> String {
+    if selected_model.provider == PROVIDER {
+        return selected_model.id.clone();
+    }
+    options
+        .env
+        .get("MIRA_SEARCH_MODEL")
+        .cloned()
+        .or_else(|| std::env::var("MIRA_SEARCH_MODEL").ok())
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| DEFAULT_SEARCH_MODEL.to_string())
+}
+
+async fn code_assist_post_json(
+    endpoint: &str,
+    method: &str,
+    token: &str,
+    model: &Model,
+    options: &StreamOptions,
+    body: Value,
+) -> Result<Value, ProviderRequestError> {
+    let request = HttpRequest {
+        url: format!("{endpoint}:{method}"),
+        headers: antigravity_headers(token, "application/json", "application/json", model, options),
+        body,
+    };
+    let send_options = SendOptions {
+        env: &options.env,
+        cancel: &options.cancel,
+        timeout_ms: options.timeout_ms,
+        max_retries: 0,
+        max_retry_delay_ms: options.max_retry_delay_ms,
+        no_retry_statuses: &[],
+        label: None,
+    };
+    post_json(&request, &send_options).await.map(|(_, response)| response)
+}
+
+fn search_error_text(error: &ProviderRequestError) -> String {
+    match (error.status, error.body.as_deref().filter(|body| !body.trim().is_empty())) {
+        (Some(status), Some(body)) => format!("HTTP {status}: {}", body.trim()),
+        (Some(status), None) => format!("HTTP {status}: {}", error.message),
+        (None, _) => error.message.clone(),
+    }
+}
+
+fn transient_search_error(error: &ProviderRequestError) -> bool {
+    if error.aborted {
+        return false;
+    }
+    if matches!(error.status, Some(429 | 500 | 502 | 503 | 504)) {
+        return true;
+    }
+    let text = format!("{} {}", error.message, error.body.as_deref().unwrap_or_default()).to_ascii_lowercase();
+    [
+        "resource_exhausted",
+        "model_capacity_exhausted",
+        "temporarily unavailable",
+        "connection reset",
+        "connection closed",
+        "timed out",
+        "timeout",
+    ]
+    .iter()
+    .any(|marker| text.contains(marker))
+}
+
+struct SearchAttemptFailure {
+    message: String,
+    transient: bool,
+}
+
+fn json_search_failure(value: &Value) -> Option<SearchAttemptFailure> {
+    let error = value.get("error").or_else(|| value.pointer("/response/error"))?;
+    if !error.is_object() {
+        return None;
+    }
+    let code = error["code"].as_u64().or_else(|| error["code"].as_str().and_then(|value| value.parse::<u64>().ok()));
+    let status = error["status"].as_str().unwrap_or_default();
+    let message = error["message"].as_str().unwrap_or("Google Search request failed");
+    let transient = matches!(code, Some(429 | 500 | 502 | 503 | 504))
+        || ["RESOURCE_EXHAUSTED", "MODEL_CAPACITY_EXHAUSTED", "UNAVAILABLE"]
+            .iter()
+            .any(|marker| status.eq_ignore_ascii_case(marker) || message.to_ascii_uppercase().contains(marker));
+    Some(SearchAttemptFailure {
+        message: format!("Antigravity Code Assist search returned an error: {error}"),
+        transient,
+    })
+}
+
+async fn search_model_candidates(
+    preferred: &str,
+    endpoint: &str,
+    token: &str,
+    project: &str,
+    model: &Model,
+    options: &StreamOptions,
+) -> Result<Vec<String>, String> {
+    let project_override = project_hint(options);
+    let advertised = match cached_search_model_ids(endpoint, token, project_override.as_deref()) {
+        Some(ids) => ids,
+        None => {
+            let fetched = code_assist_post_json(
+                endpoint,
+                "fetchAvailableModels",
+                token,
+                model,
+                options,
+                json!({"project": project}),
+            )
+            .await;
+            let ids = match fetched {
+                Ok(catalog) => web_search_model_ids(&catalog),
+                Err(error) if error.aborted || options.cancel.is_cancelled() => {
+                    return Err("Google Search was cancelled while reading account capabilities.".into());
+                }
+                Err(_) => None,
+            };
+            remember_search_model_ids(endpoint, token, project_override.as_deref(), ids.clone());
+            ids
+        }
+    };
+
+    let mut candidates = Vec::new();
+    match advertised {
+        Some(ids) => {
+            if ids.iter().any(|id| id == preferred) {
+                candidates.push(preferred.to_string());
+            }
+            for id in ids {
+                if !candidates.contains(&id) {
+                    candidates.push(id);
+                }
+            }
+        }
+        None if !preferred.is_empty() => candidates.push(preferred.to_string()),
+        None => {}
+    }
+    if candidates.is_empty() {
+        return Err("Google did not advertise any Search-capable Antigravity models for this account.".into());
+    }
+    Ok(candidates)
+}
+
+fn search_request_payload(query: &str) -> Value {
+    json!({
+        "systemInstruction": {
+            "role": "user",
+            "parts": [{"text": SEARCH_SYSTEM_PROMPT}]
+        },
+        "contents": [{
+            "role": "user",
+            "parts": [{"text": format!("{SEARCH_USER_PREFIX}{query}")}]
+        }],
+        "tools": [{"googleSearch": {}}],
+        "toolConfig": {"includeServerSideToolInvocations": true}
+    })
+}
+
+fn parse_grounded_search_response(
+    payload: &Value,
+    query: &str,
+    search_model: &str,
+) -> Result<GroundedSearchResult, SearchAttemptFailure> {
+    if let Some(failure) = json_search_failure(payload) {
+        return Err(failure);
+    }
+    let response = payload.get("response").filter(|response| response.is_object()).unwrap_or(payload);
+    if let Some(failure) = json_search_failure(response) {
+        return Err(failure);
+    }
+    let Some(candidate) = response["candidates"].as_array().and_then(|candidates| candidates.first()) else {
+        return Err(SearchAttemptFailure {
+            message: format!("Google Search returned no candidates from model '{search_model}'."),
+            transient: false,
+        });
+    };
+    let Some(metadata) = candidate.get("groundingMetadata").filter(|metadata| metadata.is_object()) else {
+        return Err(SearchAttemptFailure {
+            message: format!(
+                "Model '{search_model}' returned no Google Search grounding metadata. No ungrounded text will be presented as search results."
+            ),
+            transient: false,
+        });
+    };
+
+    let search_queries: Vec<String> = metadata
+        .get("webSearchQueries")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .collect();
+
+    let mut sources = Vec::new();
+    let mut seen_uris = HashSet::new();
+    for chunk in metadata.get("groundingChunks").and_then(Value::as_array).into_iter().flatten() {
+        let Some(web) = chunk.get("web").filter(|web| web.is_object()) else { continue };
+        let Some(uri) = web.get("uri").and_then(Value::as_str).map(str::trim).filter(|uri| !uri.is_empty()) else {
+            continue;
+        };
+        if seen_uris.insert(uri.to_string()) {
+            let title = web.get("title").and_then(Value::as_str).map(str::trim).filter(|title| !title.is_empty());
+            sources.push(GroundedSearchSource {
+                title: title.unwrap_or(uri).to_string(),
+                uri: uri.to_string(),
+            });
+        }
+    }
+
+    if search_queries.is_empty() && sources.is_empty() {
+        return Err(SearchAttemptFailure {
+            message: format!(
+                "Model '{search_model}' returned empty Google Search grounding metadata. No ungrounded text will be presented as search results."
+            ),
+            transient: false,
+        });
+    }
+
+    let text_parts: Vec<String> = candidate
+        .pointer("/content/parts")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter(|part| part.get("thought") != Some(&Value::Bool(true)))
+        .filter_map(|part| part.get("text").and_then(Value::as_str))
+        .map(str::trim)
+        .filter(|text| !text.is_empty())
+        .map(str::to_string)
+        .collect();
+
+    let mut sections = Vec::new();
+    if !text_parts.is_empty() {
+        sections.push(text_parts.join("\n\n"));
+    }
+    if !search_queries.is_empty() {
+        sections.push(format!(
+            "Google Search queries:\n{}",
+            search_queries.iter().map(|value| format!("- {value}")).collect::<Vec<_>>().join("\n")
+        ));
+    }
+    if !sources.is_empty() {
+        sections.push(format!(
+            "Google Search sources:\n{}",
+            sources
+                .iter()
+                .map(|source| format!("- {} — {}", source.title, source.uri))
+                .collect::<Vec<_>>()
+                .join("\n")
+        ));
+    }
+    let mut research = sections.join("\n\n");
+    if research.trim().is_empty() {
+        return Err(SearchAttemptFailure {
+            message: format!("Model '{search_model}' returned grounding metadata but no readable research or sources."),
+            transient: false,
+        });
+    }
+    if research.chars().count() > MAX_SEARCH_OUTPUT_CHARS {
+        research = research.chars().take(MAX_SEARCH_OUTPUT_CHARS).collect();
+        research.push_str("\n[Search results truncated]");
+    }
+    Ok(GroundedSearchResult {
+        query: query.to_string(),
+        research,
+        sources,
+        search_queries,
+        search_model: search_model.to_string(),
+    })
+}
+
+/// Search with Antigravity's native Google Search grounding backend and require real grounding metadata.
+///
+/// For an Antigravity chat turn, its selected model is the preferred search model. For other
+/// providers, MIRA_SEARCH_MODEL (or the Gemma-compatible default) is preferred. When the account
+/// advertises webSearchModelIds, that list controls which models are tried.
+pub async fn google_search(
+    selected_model: &Model,
+    token: &str,
+    query: &str,
+    cancel: CancellationToken,
+) -> Result<GroundedSearchResult, String> {
+    google_search_with_env(selected_model, token, query, cancel, Default::default()).await
+}
+
+async fn google_search_with_env(
+    selected_model: &Model,
+    token: &str,
+    query: &str,
+    cancel: CancellationToken,
+    env: std::collections::BTreeMap<String, String>,
+) -> Result<GroundedSearchResult, String> {
+    if query.trim().is_empty() {
+        return Err("web_search requires a non-empty query.".into());
+    }
+    if token.trim().is_empty() {
+        return Err("Google Search requires Antigravity OAuth.".into());
+    }
+
+    let preferred = if selected_model.provider == PROVIDER {
+        selected_model.id.clone()
+    } else {
+        env.get("MIRA_SEARCH_MODEL")
+            .cloned()
+            .or_else(|| std::env::var("MIRA_SEARCH_MODEL").ok())
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| DEFAULT_SEARCH_MODEL.to_string())
+    };
+
+    let options = StreamOptions {
+        api_key: Some(token.to_string()),
+        cancel,
+        max_retries: Some(0),
+        max_retry_delay_ms: Some(12_000),
+        env,
+        ..StreamOptions::default()
+    };
+    let endpoint_model = if selected_model.provider == PROVIDER {
+        selected_model.clone()
+    } else {
+        Model {
+            id: preferred.clone(),
+            name: preferred.clone(),
+            api: API.to_string(),
+            provider: PROVIDER.to_string(),
+            base_url: DEFAULT_ENDPOINT.to_string(),
+            ..Model::default()
+        }
+    };
+    let endpoint = antigravity_endpoint(&endpoint_model, &options);
+    let project = load_code_assist_project(&endpoint, token, &endpoint_model, &options).await?;
+    let candidates = search_model_candidates(
+        &preferred,
+        &endpoint,
+        token,
+        &project,
+        &endpoint_model,
+        &options,
+    )
+    .await?;
+
+    let payload = search_request_payload(query);
+    let mut last_error = "No Antigravity search model returned a grounded response.".to_string();
+    for candidate in candidates {
+        let model = if selected_model.provider == PROVIDER {
+            let mut model = selected_model.clone();
+            model.id = candidate.clone();
+            model
+        } else {
+            Model {
+                id: candidate.clone(),
+                name: candidate.clone(),
+                api: API.to_string(),
+                provider: PROVIDER.to_string(),
+                base_url: endpoint.clone(),
+                ..Model::default()
+            }
+        };
+        let envelope = json!({
+            "project": project,
+            "requestId": format!("agent-{}", random_uuid().replace('-', "")),
+            "request": payload,
+            "model": candidate,
+            "userAgent": "antigravity",
+            "requestType": "agent"
+        });
+        let request = HttpRequest {
+            url: format!("{endpoint}:generateContent"),
+            headers: antigravity_headers(&token, "application/json", "application/json", &model, &options),
+            body: envelope,
+        };
+
+        for attempt in 0..3 {
+            let send_options = SendOptions {
+                env: &options.env,
+                cancel: &options.cancel,
+                timeout_ms: options.timeout_ms,
+                max_retries: 0,
+                max_retry_delay_ms: options.max_retry_delay_ms,
+                no_retry_statuses: &[],
+                label: None,
+            };
+            match post_json(&request, &send_options).await {
+                Ok((_, response)) => match parse_grounded_search_response(&response, query, &candidate) {
+                    Ok(result) => return Ok(result),
+                    Err(failure) => {
+                        last_error = failure.message;
+                        if !failure.transient || attempt == 2 {
+                            break;
+                        }
+                    }
+                },
+                Err(error) => {
+                    if error.aborted || options.cancel.is_cancelled() {
+                        return Err("Google Search was cancelled.".into());
+                    }
+                    let transient = transient_search_error(&error);
+                    last_error = format_search_request_failure(&candidate, &error);
+                    if !transient || attempt == 2 {
+                        break;
+                    }
+                }
+            }
+
+            let delay = Duration::from_secs((2u64 << attempt).min(12));
+            if !cancellable_sleep(delay, Some(&options.cancel)).await {
+                return Err("Google Search was cancelled.".into());
+            }
+        }
+    }
+
+    Err(format!("Google Search failed on all configured or account-advertised candidate models. Last error: {last_error}"))
+}
+
+fn format_search_request_failure(model: &str, error: &ProviderRequestError) -> String {
+    format!("Google Search with model '{model}' failed: {}", search_error_text(error))
 }
 
 #[cfg(test)]
