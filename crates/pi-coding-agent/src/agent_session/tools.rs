@@ -19,7 +19,7 @@ use crate::settings::tools::{apply_tool_modifiers, matches_any_tool};
 use crate::system_prompt::BuildSystemPromptOptions;
 use crate::tools::{self, ALL_TOOLS, SessionEnvironmentFn, ToolsOptions};
 
-use super::AgentSession;
+use super::{AgentSession, ModelRuntime};
 
 /// Where a registered tool comes from (upstream `sourceInfo`).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -316,6 +316,7 @@ pub(crate) fn builtin_tools(
     settings: &SettingsManager,
     custom: Option<&ToolsOptions>,
     session: Weak<AgentSession>,
+    runtime: &ModelRuntime,
 ) -> Vec<SharedTool> {
     let mut options = custom.cloned().unwrap_or_else(|| ToolsOptions::from_settings(settings));
     // `/undo` restores local files, so custom backends are not recorded.
@@ -326,11 +327,15 @@ pub(crate) fn builtin_tools(
     if options.edit.operations.is_none() {
         options.edit.recorder.get_or_insert(recorder);
     }
-    let environment = session_environment_fn(session);
+    let environment = session_environment_fn(session.clone());
     options.bash.session_environment.get_or_insert_with(|| environment.clone());
     options.powershell.session_environment.get_or_insert_with(|| environment.clone());
     options.cmd.session_environment.get_or_insert(environment);
-    tools::create_tools_with_options(ALL_TOOLS, cwd, &options).unwrap_or_default()
+    let mut builtins = tools::create_tools_with_options(ALL_TOOLS, cwd, &options).unwrap_or_default();
+    if runtime.has_configured_auth(pi_ai::providers::antigravity_native::PROVIDER) {
+        builtins.push(Arc::new(super::builtins::GoogleSearchTool::new(session)) as SharedTool);
+    }
+    builtins
 }
 
 /// The `PI_*` variables of the session, read when each command starts (upstream reads them
@@ -358,7 +363,7 @@ impl AgentSession {
     /// The built-in tools with this session's tool options.
     pub(crate) fn builtin_tools(&self) -> Vec<SharedTool> {
         let custom = super::lock(&self.tools).tool_options.clone();
-        builtin_tools(self.cwd(), self.settings(), custom.as_ref(), self.weak.clone())
+        builtin_tools(self.cwd(), self.settings(), custom.as_ref(), self.weak.clone(), self.model_runtime())
     }
 }
 

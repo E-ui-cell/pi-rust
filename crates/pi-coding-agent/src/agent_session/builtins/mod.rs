@@ -5,6 +5,7 @@
 mod codemode;
 mod codemode_host;
 mod factories;
+mod google_search;
 pub mod mcp;
 mod mcp_api;
 mod mcp_elicitation;
@@ -19,6 +20,7 @@ use serde_json::Value;
 
 pub use self::codemode::{CODEMODE_DOCS, SessionCodemodeTool, codemode_docs_path};
 pub(crate) use self::factories::factory_definition;
+pub(crate) use self::google_search::GoogleSearchTool;
 pub use self::mcp::{LoadMcpConfigFn, McpSessionOptions};
 pub use self::mcp_api::split_mcp_args;
 pub use self::tool_search::ToolSearchTool;

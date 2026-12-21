@@ -59,6 +59,8 @@ pi --model google-antigravity-native/gemini-3.8-flash-tiered
 
 Like Gemma's Antigravity path, the native provider removes `safetySettings` from the Code Assist request instead of sending the Gemini Developer API safety field.
 
+When the Antigravity OAuth credential is configured, pi registers `web_search` as a built-in tool and enables it in the default tool set. The tool uses the account's native Google Search grounding through a separate Code Assist `generateContent` request with `tools: [{ googleSearch: {} }]` and `toolConfig.includeServerSideToolInvocations: true`. It returns results only when Google's response contains `groundingMetadata`, including the search queries and source URLs. Antigravity turns prefer the selected chat model; other providers prefer `MIRA_SEARCH_MODEL` (default `gemini-3.1-flash-lite`), subject to the account's advertised `webSearchModelIds`.
+
 ## ACP agents (pi-rust extension)
 
 Kiro CLI, Amp, and the agents of the ACP registry run as providers with the API `acp`. Install and manage them with `/acp`. See [ACP agents](acp-providers.md).

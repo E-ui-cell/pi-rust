@@ -11,6 +11,7 @@ use super::{MODEL_LIST_TIMEOUT, ModelListContext, Personalized};
 use crate::providers::antigravity_acp::with_levels;
 use crate::providers::antigravity_native::{
     API_CLIENT, CLIENT_METADATA, antigravity_user_agent, cached_code_assist_project, remember_code_assist_project,
+    remember_search_model_ids, web_search_model_ids,
 };
 use crate::types::Model;
 
@@ -308,6 +309,12 @@ pub(crate) async fn personalize_antigravity_native_catalog(
     else {
         return Ok(Personalized::Models(catalog));
     };
+    remember_search_model_ids(
+        &endpoint,
+        token,
+        project_override.as_deref(),
+        web_search_model_ids(&available),
+    );
 
     let listed = decode_catalog(&available)?;
     let models: Vec<Model> =
@@ -346,6 +353,7 @@ mod tests {
                 Reply::json(
                     200,
                     &json!({
+                        "webSearchModelIds": ["gemini-3.1-flash-lite", "models/gemini-3.5-flash-lite"],
                         "models": [
                             {
                                 "id": "gemini-3.5-flash-lite",
@@ -401,6 +409,10 @@ mod tests {
         assert_eq!(requests[0].json()["metadata"]["ideType"], "ANTIGRAVITY");
         assert_eq!(requests[1].path, "/v1internal:fetchAvailableModels");
         assert_eq!(requests[1].json()["project"], "consumer-project");
+        assert_eq!(
+            cached_search_model_ids(&format!("{}/v1internal", server.base_url), "antigravity-access-token", None),
+            Some(Some(vec!["gemini-3.1-flash-lite".into(), "gemini-3.5-flash-lite".into()]))
+        );
     }
 
     #[tokio::test]
