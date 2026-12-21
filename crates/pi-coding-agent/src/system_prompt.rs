@@ -134,7 +134,7 @@ fn build_rules(selected: &[&String], guidelines: &HashMap<String, Vec<String>>, 
         add(match (bash, powershell, cmd) {
             (true, true, true) => {
                 "Use Bash for POSIX commands, PowerShell for Windows automation, and CMD for Windows batch commands"
-            },
+            }
             (true, true, false) => "Use Bash for POSIX commands and PowerShell for Windows automation",
             (true, false, true) => "Use Bash for POSIX commands and CMD for Windows batch commands",
             (false, true, true) => "Use PowerShell for Windows automation and CMD for Windows batch commands",
