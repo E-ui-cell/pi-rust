@@ -32,7 +32,7 @@ impl ApiProvider for AntigravityNative {
             );
         };
 
-        let mut params = match google::build_params(model, context, &options, false) {
+        let params = match google::build_params(model, context, &options, false) {
             Ok(params) => params,
             Err(error) => return error_stream(model, StopReason::Error, error),
         };

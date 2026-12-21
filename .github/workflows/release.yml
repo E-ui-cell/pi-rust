@@ -362,11 +362,11 @@ jobs:
             'crates/pi-coding-agent/src/extensions/js/LICENSE-chalk',
             'crates/pi-coding-agent/src/extensions/js/LICENSE-proper-lockfile',
             'crates/pi-coding-agent/src/extensions/js/LICENSE-signal-exit',
-            'crates/pi-coding-agent/src/settings/LICENSE-v8'
           )
           foreach ($file in $files) {
             Copy-Item -LiteralPath $file -Destination $bundle
           }
+          Copy-Item -LiteralPath 'crates/pi-coding-agent/src/settings/LICENSE-v8' -Destination (Join-Path $bundle 'LICENSE-v8-settings')
           Copy-Item -LiteralPath 'target/x86_64-win7-windows-msvc/release/pi.exe' -Destination $bundle
           if (Test-Path -LiteralPath 'CHANGELOG.md') {
             Copy-Item -LiteralPath 'CHANGELOG.md' -Destination $bundle
