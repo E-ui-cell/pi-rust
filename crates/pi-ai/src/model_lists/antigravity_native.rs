@@ -13,8 +13,7 @@ use crate::types::Model;
 
 const PROVIDER: &str = "google-antigravity-native";
 const DEFAULT_ENDPOINT: &str = "https://daily-cloudcode-pa.googleapis.com/v1internal";
-const CLIENT_METADATA: &str =
-    r#"{"ideType":"ANTIGRAVITY","platform":"PLATFORM_UNSPECIFIED","pluginType":"GEMINI"}"#;
+const CLIENT_METADATA: &str = r#"{"ideType":"ANTIGRAVITY","platform":"PLATFORM_UNSPECIFIED","pluginType":"GEMINI"}"#;
 const API_CLIENT: &str = "google-cloud-sdk vscode_cloudshelleditor/0.1";
 
 #[derive(Default)]
@@ -33,35 +32,30 @@ struct ListedModel {
 fn endpoint(context: &ModelListContext, catalog: &[Model]) -> String {
     let configured = ["CLOUD_CODE_URL", "AGY_CLOUD_CODE_URL", "CODE_ASSIST_ENDPOINT"]
         .iter()
-        .find_map(|name| {
-            std::env::var(name).ok().filter(|value| !value.trim().is_empty())
-        })
+        .find_map(|name| std::env::var(name).ok().filter(|value| !value.trim().is_empty()))
         .or_else(|| {
-            context.base_url.as_deref()
+            context
+                .base_url
+                .as_deref()
                 .filter(|value| !value.trim().is_empty())
                 .map(str::to_string)
         })
         .or_else(|| {
-            catalog.iter()
+            catalog
+                .iter()
                 .find(|model| model.provider == PROVIDER)
                 .map(|model| model.base_url.clone())
                 .filter(|value| !value.trim().is_empty())
         })
         .unwrap_or_else(|| DEFAULT_ENDPOINT.to_string());
     let configured = configured.trim().trim_end_matches('/');
-    if configured.ends_with("/v1internal") {
-        configured.to_string()
-    } else {
-        format!("{configured}/v1internal")
-    }
+    if configured.ends_with("/v1internal") { configured.to_string() } else { format!("{configured}/v1internal") }
 }
 
 fn project_hint() -> Option<String> {
     ["GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_PROJECT_ID"]
         .iter()
-        .find_map(|name| {
-            std::env::var(name).ok().filter(|value| !value.trim().is_empty())
-        })
+        .find_map(|name| std::env::var(name).ok().filter(|value| !value.trim().is_empty()))
 }
 
 fn headers(token: &str) -> Vec<(&'static str, String)> {
@@ -70,15 +64,14 @@ fn headers(token: &str) -> Vec<(&'static str, String)> {
         std::env::consts::OS,
         std::env::consts::ARCH
     );
-    let mut result = vec![
+    vec![
         ("content-type", "application/json".to_string()),
         ("accept", "application/json".to_string()),
         ("authorization", format!("Bearer {token}")),
         ("user-agent", user_agent),
         ("x-goog-api-client", API_CLIENT.to_string()),
         ("client-metadata", CLIENT_METADATA.to_string()),
-    ];
-    result
+    ]
 }
 
 /// POST one Code Assist RPC. A rejected credential/route leaves the bundled or cached list intact.
@@ -114,23 +107,14 @@ async fn code_assist_post(
         return Ok(None);
     }
     if !status.is_success() {
-        return Err(format!(
-            "Antigravity {method} returned {}: {}",
-            status,
-            String::from_utf8_lossy(&bytes).trim()
-        ));
+        return Err(format!("Antigravity {method} returned {}: {}", status, String::from_utf8_lossy(&bytes).trim()));
     }
-    serde_json::from_slice(&bytes)
-        .map(Some)
-        .map_err(|error| format!("Decode Antigravity {method} response: {error}"))
+    serde_json::from_slice(&bytes).map(Some).map_err(|error| format!("Decode Antigravity {method} response: {error}"))
 }
 
 fn string_field(object: &serde_json::Map<String, Value>, keys: &[&str]) -> Option<String> {
     keys.iter().find_map(|key| {
-        object.get(*key).and_then(Value::as_str)
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string)
+        object.get(*key).and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty()).map(str::to_string)
     })
 }
 
@@ -144,27 +128,31 @@ fn u64_field(object: &serde_json::Map<String, Value>, keys: &[&str]) -> Option<u
 
 fn string_array(value: Option<&Value>) -> Option<Vec<String>> {
     let values = value?.as_array()?;
-    let strings: Vec<String> = values.iter().filter_map(Value::as_str)
-        .map(str::trim).filter(|value| !value.is_empty()).map(str::to_string).collect();
+    let strings: Vec<String> = values
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .collect();
     (!strings.is_empty()).then_some(strings)
 }
 
 fn effort_values(object: &serde_json::Map<String, Value>) -> Vec<String> {
-    for key in [
-        "supportedReasoningEfforts",
-        "supportedReasoningLevels",
-        "supportedThinkingLevels",
-        "reasoningEfforts",
-    ] {
+    for key in ["supportedReasoningEfforts", "supportedReasoningLevels", "supportedThinkingLevels", "reasoningEfforts"]
+    {
         let Some(values) = object.get(key).and_then(Value::as_array) else { continue };
-        let result: Vec<String> = values.iter().filter_map(|value| {
-            if let Some(level) = value.as_str() {
-                let level = level.trim();
-                return (!level.is_empty()).then(|| level.to_string());
-            }
-            let detail = value.as_object()?;
-            string_field(detail, &["reasoningEffort", "effort", "level", "value"])
-        }).collect();
+        let result: Vec<String> = values
+            .iter()
+            .filter_map(|value| {
+                if let Some(level) = value.as_str() {
+                    let level = level.trim();
+                    return (!level.is_empty()).then(|| level.to_string());
+                }
+                let detail = value.as_object()?;
+                string_field(detail, &["reasoningEffort", "effort", "level", "value"])
+            })
+            .collect();
         if !result.is_empty() {
             return result;
         }
@@ -177,9 +165,7 @@ fn normalize_model_id(value: &str) -> Option<String> {
     if id.is_empty() || id.chars().any(char::is_whitespace) {
         return None;
     }
-    if !id.chars().all(|character| {
-        character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.' | '/')
-    }) {
+    if !id.chars().all(|character| character.is_ascii_alphanumeric() || matches!(character, '-' | '_' | '.' | '/')) {
         return None;
     }
     let lower = id.to_ascii_lowercase();
@@ -203,12 +189,13 @@ fn listed_model(value: &Value, map_key: Option<&str>) -> Option<ListedModel> {
         string_field(object, &["catalogId", "catalogID", "modelId", "modelID", "id", "slug", "model", "name"])
     })?;
     let id = normalize_model_id(&raw_id)?;
-    let name = string_field(object, &["displayName", "display_name", "label", "title", "name"])
-        .filter(|value| value != &id);
+    let name =
+        string_field(object, &["displayName", "display_name", "label", "title", "name"]).filter(|value| value != &id);
     let model_type = string_field(object, &["type", "modelType", "model_type"]);
     let input = string_array(object.get("input").or_else(|| object.get("inputModalities")));
     let output = string_array(object.get("output").or_else(|| object.get("outputModalities")));
-    let context_window = u64_field(object, &["contextWindow", "context_window", "inputTokenLimit", "contextWindowTokens"]);
+    let context_window =
+        u64_field(object, &["contextWindow", "context_window", "inputTokenLimit", "contextWindowTokens"]);
     let max_tokens = u64_field(object, &["maxTokens", "max_tokens", "outputTokenLimit"]);
     let reasoning = object.get("reasoning").and_then(Value::as_bool);
     Some(ListedModel {
@@ -242,9 +229,17 @@ fn decode_catalog(value: &Value) -> Result<Vec<ListedModel>, String> {
         result.retain(|model| {
             let label = model.name.as_deref().unwrap_or(&model.id).to_ascii_lowercase();
             let internal_label = [
-                "internal", "helper", "embedding", "tab completion", "autocomplete",
-                "chat helper", "router", "summarizer",
-            ].iter().any(|marker| label.contains(marker));
+                "internal",
+                "helper",
+                "embedding",
+                "tab completion",
+                "autocomplete",
+                "chat helper",
+                "router",
+                "summarizer",
+            ]
+            .iter()
+            .any(|marker| label.contains(marker));
             !internal_label && seen.insert(model.id.clone())
         });
         if !result.is_empty() {
@@ -255,7 +250,8 @@ fn decode_catalog(value: &Value) -> Result<Vec<ListedModel>, String> {
 }
 
 fn model_from_listing(listed: &ListedModel, catalog: &[Model], endpoint: &str) -> Option<Model> {
-    let template = catalog.iter()
+    let template = catalog
+        .iter()
         .find(|model| model.id == listed.id)
         .or_else(|| catalog.iter().find(|model| model.model_type.as_deref().unwrap_or("chat") == "chat"))?;
     let mut model = template.clone();
@@ -265,8 +261,8 @@ fn model_from_listing(listed: &ListedModel, catalog: &[Model], endpoint: &str) -
     model.provider = PROVIDER.into();
     model.base_url = endpoint.to_string();
 
-    if let Some(model_type) = listed.model_type.as_deref()
-        .filter(|model_type| matches!(*model_type, "chat" | "image" | "classifier"))
+    if let Some(model_type) =
+        listed.model_type.as_deref().filter(|model_type| matches!(*model_type, "chat" | "image" | "classifier"))
     {
         model.model_type = Some(model_type.to_string());
     }
@@ -331,20 +327,15 @@ pub(crate) async fn personalize_antigravity_native_catalog(
             "Antigravity loadCodeAssist did not return cloudaicompanionProject; configure GOOGLE_CLOUD_PROJECT for an enterprise account.".to_string()
         })?;
 
-    let Some(available) = code_assist_post(
-        context,
-        token,
-        &endpoint,
-        "fetchAvailableModels",
-        json!({"project": project}),
-    ).await? else {
+    let Some(available) =
+        code_assist_post(context, token, &endpoint, "fetchAvailableModels", json!({"project": project})).await?
+    else {
         return Ok(Personalized::Models(catalog));
     };
 
     let listed = decode_catalog(&available)?;
-    let models: Vec<Model> = listed.iter()
-        .filter_map(|listed| model_from_listing(listed, &catalog, &endpoint))
-        .collect();
+    let models: Vec<Model> =
+        listed.iter().filter_map(|listed| model_from_listing(listed, &catalog, &endpoint)).collect();
     if models.is_empty() {
         return Ok(Personalized::Models(catalog));
     }
@@ -364,11 +355,7 @@ mod tests {
     fn context(server: &RouteServer, token: Option<&str>) -> ModelListContext {
         ModelListContext {
             base_url: Some(server.base_url.clone()),
-            client: reqwest::Client::builder()
-                .no_proxy()
-                .redirect(reqwest::redirect::Policy::none())
-                .build()
-                .unwrap(),
+            client: reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).build().unwrap(),
             ..ModelListContext::new(token.map(str::to_string))
         }
     }
@@ -379,30 +366,35 @@ mod tests {
             if request.path == "/v1internal:loadCodeAssist" {
                 Reply::json(200, &json!({"cloudaicompanionProject": "consumer-project"}))
             } else {
-                Reply::json(200, &json!({
-                    "models": [
-                        {
-                            "id": "gemini-3.5-flash-lite",
-                            "displayName": "Gemini 3.5 Flash Lite",
-                            "inputTokenLimit": 1_500_000,
-                            "outputTokenLimit": 65_536,
-                            "supportedReasoningEfforts": [{"effort": "low"}, {"effort": "extra_high"}]
-                        },
-                        {
-                            "id": "gemini-3.1-flash-image",
-                            "displayName": "Gemini 3.1 Flash Image",
-                            "type": "image"
-                        },
-                        {"id": "new-antigravity-chat", "displayName": "New Antigravity Chat"}
-                    ]
-                }))
+                Reply::json(
+                    200,
+                    &json!({
+                        "models": [
+                            {
+                                "id": "gemini-3.5-flash-lite",
+                                "displayName": "Gemini 3.5 Flash Lite",
+                                "inputTokenLimit": 1_500_000,
+                                "outputTokenLimit": 65_536,
+                                "supportedReasoningEfforts": [{"effort": "low"}, {"effort": "extra_high"}]
+                            },
+                            {
+                                "id": "gemini-3.1-flash-image",
+                                "displayName": "Gemini 3.1 Flash Image",
+                                "type": "image"
+                            },
+                            {"id": "new-antigravity-chat", "displayName": "New Antigravity Chat"}
+                        ]
+                    }),
+                )
             }
-        }).await;
+        })
+        .await;
 
         let catalog = native_catalog();
         let Personalized::Models(models) = AccountModelList::AntigravityNative
             .personalize(catalog, &context(&server, Some("antigravity-access-token")))
-            .await.unwrap()
+            .await
+            .unwrap()
         else {
             panic!("expected refreshed models");
         };
@@ -439,12 +431,18 @@ mod tests {
         let catalog = native_catalog();
         let server = RouteServer::start(|_| Reply::json(404, &json!({"error": "not available"}))).await;
         let untouched = AccountModelList::AntigravityNative
-            .personalize(catalog.clone(), &context(&server, None)).await.unwrap().into_models();
+            .personalize(catalog.clone(), &context(&server, None))
+            .await
+            .unwrap()
+            .into_models();
         assert_eq!(untouched, catalog);
         assert!(server.requests().is_empty());
 
         let untouched = AccountModelList::AntigravityNative
-            .personalize(catalog.clone(), &context(&server, Some("expired-token"))).await.unwrap().into_models();
+            .personalize(catalog.clone(), &context(&server, Some("expired-token")))
+            .await
+            .unwrap()
+            .into_models();
         assert_eq!(untouched, catalog);
         assert_eq!(server.requests()[0].path, "/v1internal:loadCodeAssist");
     }
@@ -462,9 +460,10 @@ mod tests {
             }
         });
         let models = decode_catalog(&catalogue).unwrap();
-        assert_eq!(models.iter().map(|model| model.id.as_str()).collect::<Vec<_>>(), [
-            "tab_flash_lite_preview", "gemini-4-hydrogen-high"
-        ]);
+        assert_eq!(
+            models.iter().map(|model| model.id.as_str()).collect::<Vec<_>>(),
+            ["tab_flash_lite_preview", "gemini-4-hydrogen-high"]
+        );
         assert_eq!(models[1].reasoning_efforts, ["high", "extra-high"]);
         assert_eq!(models[1].context_window, Some(2_097_152));
     }

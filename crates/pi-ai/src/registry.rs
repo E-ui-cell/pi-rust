@@ -315,7 +315,6 @@ pub fn http_client() -> reqwest::Client {
     crate::http::shared_client()
 }
 
-
 #[cfg(test)]
 mod antigravity_dispatch_tests {
     use super::*;
@@ -328,11 +327,7 @@ mod antigravity_dispatch_tests {
             provider: antigravity_native::PROVIDER.into(),
             ..Model::default()
         };
-        let google = Model {
-            api: "google-generative-ai".into(),
-            provider: "google".into(),
-            ..Model::default()
-        };
+        let google = Model { api: "google-generative-ai".into(), provider: "google".into(), ..Model::default() };
 
         let native_transport = provider_for_model(&native).expect("native Antigravity transport");
         let registered_native = api_provider(antigravity_native::INTERNAL_API).unwrap();

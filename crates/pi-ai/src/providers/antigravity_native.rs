@@ -95,7 +95,11 @@ fn antigravity_endpoint(model: &Model, options: &StreamOptions) -> String {
     let configured = ["CLOUD_CODE_URL", "AGY_CLOUD_CODE_URL", "CODE_ASSIST_ENDPOINT"]
         .iter()
         .find_map(|name| {
-            options.env.get(*name).cloned().or_else(|| std::env::var(name).ok())
+            options
+                .env
+                .get(*name)
+                .cloned()
+                .or_else(|| std::env::var(name).ok())
                 .filter(|value| !value.trim().is_empty())
         })
         .or_else(|| {
@@ -112,11 +116,7 @@ fn antigravity_endpoint(model: &Model, options: &StreamOptions) -> String {
 /// Model definitions may supply either the host root or the complete v1internal base.
 fn normalize_antigravity_endpoint(value: &str) -> String {
     let endpoint = value.trim().trim_end_matches('/');
-    if endpoint.ends_with("/v1internal") {
-        endpoint.to_string()
-    } else {
-        format!("{endpoint}/v1internal")
-    }
+    if endpoint.ends_with("/v1internal") { endpoint.to_string() } else { format!("{endpoint}/v1internal") }
 }
 
 fn project_hint(options: &StreamOptions) -> Option<String> {
@@ -227,10 +227,8 @@ mod tests {
 
     #[test]
     fn an_existing_v1internal_base_is_not_duplicated() {
-        let model = Model {
-            base_url: "https://daily-cloudcode-pa.googleapis.com/v1internal/".into(),
-            ..Model::default()
-        };
+        let model =
+            Model { base_url: "https://daily-cloudcode-pa.googleapis.com/v1internal/".into(), ..Model::default() };
         assert_eq!(
             antigravity_endpoint(&model, &StreamOptions::default()),
             "https://daily-cloudcode-pa.googleapis.com/v1internal"
