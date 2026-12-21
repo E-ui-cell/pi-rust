@@ -12,8 +12,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::{noop, text};
 use crate::tools::{
-    BashToolOptions, POWERSHELL_ARGS, PowerShellToolOptions, ShellExecError, ShellExecOptions, ShellOperations,
-    ShellSpawnContext, ShellTool, create_bash_tool, create_powershell_tool,
+    BashToolOptions, CMD_ARGS, CmdToolOptions, POWERSHELL_ARGS, PowerShellToolOptions, ShellExecError,
+    ShellExecOptions, ShellOperations, ShellSpawnContext, ShellTool, create_bash_tool, create_cmd_tool,
+    create_powershell_tool,
 };
 
 async fn bash(tool: &dyn AgentTool, command: &str) -> anyhow::Result<AgentToolResult> {
@@ -231,6 +232,52 @@ async fn exposes_session_variables_to_spawn_hooks_and_supports_opting_out() {
         assert!(!seen[1].env.contains_key(name), "{name}");
     }
     assert_eq!(*operations.commands.lock().unwrap(), ["hooked printf ok", "hooked printf ok"]);
+}
+
+#[test]
+fn cmd_uses_native_windows_switches_and_a_distinct_tool_identity() {
+    assert_eq!(CMD_ARGS, ["/D", "/S", "/C"]);
+    let dir = tempfile::tempdir().unwrap();
+    let tool = ShellTool::cmd(dir.path().to_path_buf(), CmdToolOptions::default());
+    assert_eq!((tool.name(), tool.label(), tool.config().prompt), ("cmd", "cmd", "C>"));
+    assert!(tool.prompt_snippet().unwrap().contains("Command Prompt"));
+    assert!(tool.description().starts_with("Execute a Windows CMD command in the current working directory."));
+}
+
+#[tokio::test]
+async fn cmd_runs_through_custom_operations_without_bash_wrapping() {
+    let operations = FakeOperations::new(|options| {
+        (options.on_data)(b"CMD direct\n");
+        Ok(Some(0))
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let result = bash(
+        create_cmd_tool(dir.path(), CmdToolOptions { operations: Some(operations.clone()), ..Default::default() }).as_ref(),
+        "echo CMD direct",
+    )
+    .await
+    .unwrap();
+    assert_eq!(text(&result), "CMD direct\n");
+    assert_eq!(*operations.commands.lock().unwrap(), ["echo CMD direct"]);
+}
+
+#[cfg(not(windows))]
+#[tokio::test]
+async fn local_cmd_is_windows_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let tool = create_cmd_tool(dir.path(), CmdToolOptions::default());
+    let error = bash(tool.as_ref(), "echo test").await.unwrap_err();
+    assert_eq!(error.to_string(), "The cmd tool is only available on Windows.");
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn cmd_executes_directly_on_windows() {
+    let dir = tempfile::tempdir().unwrap();
+    let tool = create_cmd_tool(dir.path(), CmdToolOptions::default());
+    let result = bash(tool.as_ref(), "echo PI_CMD_NATIVE_OK").await.unwrap();
+    assert!(text(&result).contains("PI_CMD_NATIVE_OK"), "{}", text(&result));
+    assert_eq!(result.structured_content.as_ref().unwrap()["exit_code"], 0);
 }
 
 #[test]

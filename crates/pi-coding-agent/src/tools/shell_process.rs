@@ -21,6 +21,8 @@ const MAX_TIMEOUT_MS: f64 = 2_147_483_647.0;
 const POST_EXIT_IDLE: Duration = Duration::from_millis(250);
 /// Arguments the PowerShell tool runs commands with.
 pub const POWERSHELL_ARGS: [&str; 5] = crate::platform::shell::POWERSHELL_ARGS;
+/// Switches used for native Windows Command Prompt execution.
+pub const CMD_ARGS: [&str; 3] = crate::platform::shell::CMD_ARGS;
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -140,6 +142,11 @@ pub fn bash_shell_config(custom: Option<&Path>) -> anyhow::Result<ShellConfig> {
 /// PowerShell on Windows, preferring PowerShell 7 (`pwsh.exe`).
 pub fn powershell_shell_config() -> anyhow::Result<ShellConfig> {
     crate::platform::shell::powershell_config().map(ShellConfig::from).map_err(anyhow::Error::msg)
+}
+
+/// Native Windows Command Prompt, with its own invocation flags rather than Bash's `-c`.
+pub fn cmd_shell_config() -> anyhow::Result<ShellConfig> {
+    crate::platform::shell::cmd_config().map(ShellConfig::from).map_err(anyhow::Error::msg)
 }
 
 /// This process's environment with the child-process overlay (upstream `getShellEnv`).

@@ -12,7 +12,10 @@ pub const BASH_TOOL_CONFIG: ShellToolConfig = ShellToolConfig {
     shell_name: "bash",
     prompt: "$",
     prompt_snippet: "Execute bash commands (ls, grep, find, etc.)",
-    prompt_guidelines: &["You can inspect PI_* environment variables for current model and session details."],
+    prompt_guidelines: &[
+        "Use this tool for Bash/POSIX shell syntax. Use the PowerShell or CMD tool for native Windows shell syntax.",
+        "You can inspect PI_* environment variables for current model and session details.",
+    ],
     temp_file_prefix: "pi-bash",
 };
 
@@ -26,7 +29,7 @@ pub struct BashToolOptions {
     pub operations: Option<Arc<dyn ShellOperations>>,
     /// A line run before every command, such as `shopt -s expand_aliases`.
     pub command_prefix: Option<String>,
-    /// The `shellPath` setting: run commands with this shell; a missing file fails each command.
+    /// The `shellPath` setting: path to the Bash executable. It does not select PowerShell or CMD.
     pub shell_path: Option<PathBuf>,
     /// Expose the session's `PI_*` variables to commands. Default: true.
     pub expose_session_environment: bool,

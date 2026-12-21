@@ -57,6 +57,77 @@ fn windows_falls_back_to_bash_on_path() {
 }
 
 #[test]
+fn git_from_path_is_preferred_over_a_separate_program_files_install() {
+    let lookup = FakeLookup::new(
+        &[
+            r"C:\Program Files\Git\bin\bash.exe",
+            r"C:\Portable\PortableGit\cmd\git.exe",
+            r"C:\Portable\PortableGit\bin\bash.exe",
+        ],
+        &[
+            ("ProgramFiles", r"C:\Program Files"),
+            ("PATH", r"C:\Portable\PortableGit\cmd"),
+        ],
+    );
+    assert_eq!(
+        windows(&lookup, None).unwrap().shell,
+        r"C:\Portable\PortableGit\bin\bash.exe"
+    );
+}
+
+#[test]
+fn portable_git_on_path_resolves_its_sibling_bash() {
+    let lookup = FakeLookup::new(
+        &[
+            r"C:\Portable\PortableGit\cmd\git.exe",
+            r"C:\Portable\PortableGit\bin\bash.exe",
+        ],
+        &[("PATH", r"C:\Portable\PortableGit\cmd")],
+    );
+    let config = windows(&lookup, None).unwrap();
+    assert_eq!(config.shell, r"C:\Portable\PortableGit\bin\bash.exe");
+    assert_eq!(config.args, ["-c"]);
+    assert_eq!(config.command_transport, CommandTransport::Argv);
+}
+
+#[test]
+fn portable_git_can_resolve_bash_from_usr_bin() {
+    let lookup = FakeLookup::new(
+        &[
+            r"D:\Apps\PortableGit\cmd\git.exe",
+            r"D:\Apps\PortableGit\usr\bin\bash.exe",
+        ],
+        &[("PATH", r"D:\Apps\PortableGit\cmd")],
+    );
+    assert_eq!(windows(&lookup, None).unwrap().shell, r"D:\Apps\PortableGit\usr\bin\bash.exe");
+}
+
+#[test]
+fn cmd_uses_native_system_executable_and_cmd_switches() {
+    let lookup = FakeLookup::new(
+        &[r"D:\WinNT\System32\cmd.exe", r"E:\Tools\cmd.exe"],
+        &[("SystemRoot", r"D:\WinNT"), ("PATH", r"E:\Tools")],
+    );
+    let config = resolve_cmd_config(ShellPlatform::Windows, &lookup).unwrap();
+    assert_eq!(config.shell, r"D:\WinNT\System32\cmd.exe");
+    assert_eq!(config.args, CMD_ARGS);
+    assert_eq!(config.command_transport, CommandTransport::Argv);
+}
+
+#[test]
+fn cmd_can_fall_back_to_path_but_is_windows_only() {
+    let lookup = FakeLookup::new(&[r"E:\Tools\cmd.exe"], &[("PATH", r"E:\Tools")]);
+    assert_eq!(
+        resolve_cmd_config(ShellPlatform::Windows, &lookup).unwrap().shell,
+        r"E:\Tools\cmd.exe"
+    );
+    assert_eq!(
+        resolve_cmd_config(ShellPlatform::Unix, &lookup).unwrap_err(),
+        "The cmd tool is only available on Windows."
+    );
+}
+
+#[test]
 fn legacy_wsl_bash_reads_commands_from_stdin() {
     let lookup = FakeLookup::new(&[r"C:\Windows\System32\bash.exe"], &[("PATH", r"C:\Windows\System32;C:\Windows")]);
     let config = windows(&lookup, None).unwrap();
@@ -100,7 +171,7 @@ fn windows_reports_searched_locations_when_bash_is_missing() {
     let lookup = FakeLookup::new(&[], &[("ProgramFiles", r"C:\Program Files"), ("PATH", r"C:\Windows")]);
     let error = windows(&lookup, None).unwrap_err();
     assert!(error.starts_with("No bash shell found. Options:\n  1. Install Git for Windows"), "{error}");
-    assert!(error.ends_with("Searched Git Bash in:\n  C:\\Program Files\\Git\\bin\\bash.exe"), "{error}");
+    assert!(error.ends_with("Searched Git Bash in:\n  C:\\Program Files\\Git\\bin\\bash.exe\n  C:\\Program Files\\Git\\usr\\bin\\bash.exe"), "{error}");
 }
 
 #[test]

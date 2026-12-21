@@ -1,5 +1,5 @@
-//! Shell resolution for the bash tool and `!` commands, PowerShell for the Windows
-//! `powershell` tool, and the shell `PATH` (upstream `utils/shell.ts`, `docs/windows.md`).
+//! Shell discovery for Bash and `!` commands, plus direct PowerShell and CMD backends on Windows.
+//! The shell `PATH` helpers are ported from upstream `utils/shell.ts` and `docs/windows.md`.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -112,6 +112,48 @@ fn win32_join(parts: &[&str]) -> String {
     win32_normalize(&parts.join("\\"))
 }
 
+/// Parent directory of a Windows path, independent of the host running the tests.
+fn win32_parent(path: &str) -> Option<String> {
+    let normalized = win32_normalize(path);
+    let (parent, _) = normalized.rsplit_once(char::from(92))?;
+    (!parent.is_empty()).then(|| parent.to_string())
+}
+
+/// Git for Windows exposes `git.exe` from its `cmd` directory while Bash is in
+/// the installation's `bin` or `usr\\bin` directory. Resolve those siblings
+/// without spawning `where.exe` or another shell process.
+fn git_bash_candidates(git_exe: &str) -> Vec<String> {
+    let normalized = win32_normalize(git_exe);
+    let Some((git_dir, _)) = normalized.rsplit_once(char::from(92)) else { return Vec::new() };
+    let git_dir = git_dir.to_string();
+    let dir_name = git_dir.rsplit(char::from(92)).next().unwrap_or_default().to_ascii_lowercase();
+    let parent = win32_parent(&git_dir);
+    let mut roots = Vec::new();
+    if matches!(dir_name.as_str(), "cmd" | "bin") {
+        if let Some(parent) = parent {
+            let parent_name = parent.rsplit(char::from(92)).next().unwrap_or_default().to_ascii_lowercase();
+            if parent_name == "mingw64" {
+                if let Some(root) = win32_parent(&parent) { roots.push(root); }
+            }
+            roots.push(parent);
+        }
+    } else {
+        roots.push(git_dir);
+    }
+    let mut candidates = Vec::new();
+    for root in roots {
+        for candidate in [
+            win32_join(&[&root, "bin", "bash.exe"]),
+            win32_join(&[&root, "usr", "bin", "bash.exe"]),
+        ] {
+            if !candidates.iter().any(|existing: &String| existing.eq_ignore_ascii_case(&candidate)) {
+                candidates.push(candidate);
+            }
+        }
+    }
+    candidates
+}
+
 /// The legacy WSL launcher, `bash.exe` under `System32` or `Sysnative` of `system_root`, reads
 /// commands from stdin. Without `system_root` only the conventional `C:\Windows` paths count.
 pub fn is_legacy_wsl_bash_path(path: &str, system_root: Option<&str>) -> bool {
@@ -139,7 +181,8 @@ fn bash_shell_config(shell: &str, lookup: &dyn ShellLookup) -> ShellConfig {
     }
 }
 
-/// `shellPath` when given, then Git Bash and `bash.exe` on `PATH` on Windows, or `/bin/bash`,
+/// Bash `shellPath` when given, then Git Bash discovered from `git.exe` on `PATH`,
+/// known Git for Windows locations, and `bash.exe` on `PATH` on Windows; `/bin/bash`,
 /// `bash` on `PATH`, and `sh` elsewhere.
 pub fn resolve_shell_config(
     custom_shell_path: Option<&str>,
@@ -153,12 +196,19 @@ pub fn resolve_shell_config(
         return Err(format!("Custom shell path not found: {custom}"));
     }
     if platform == ShellPlatform::Windows {
-        let mut paths = Vec::new();
+        // PATH identifies the active Git installation. Prefer its matching Bash rather than
+        // silently selecting a different Git installation under Program Files.
+        let mut paths = lookup
+            .find_on_path("git.exe", platform)
+            .map(|git| git_bash_candidates(&git))
+            .unwrap_or_default();
         if let Some(program_files) = lookup.var("ProgramFiles") {
             paths.push(format!("{program_files}\\Git\\bin\\bash.exe"));
+            paths.push(format!("{program_files}\\Git\\usr\\bin\\bash.exe"));
         }
         if let Some(program_files_x86) = lookup.var("ProgramFiles(x86)") {
             paths.push(format!("{program_files_x86}\\Git\\bin\\bash.exe"));
+            paths.push(format!("{program_files_x86}\\Git\\usr\\bin\\bash.exe"));
         }
         if let Some(path) = paths.iter().find(|path| lookup.exists(path)) {
             return Ok(bash_shell_config(path, lookup));
@@ -223,6 +273,26 @@ pub fn resolve_powershell_config(platform: ShellPlatform, lookup: &dyn ShellLook
 pub fn powershell_config() -> Result<ShellConfig, String> {
     resolve_powershell_config(ShellPlatform::current(), &SystemShellLookup)
 }
+
+pub const CMD_ARGS: [&str; 3] = ["/D", "/S", "/C"];
+
+/// Resolve native Windows Command Prompt. Commands run directly in `cmd.exe`, never through Bash.
+pub fn resolve_cmd_config(platform: ShellPlatform, lookup: &dyn ShellLookup) -> Result<ShellConfig, String> {
+    if platform != ShellPlatform::Windows {
+        return Err("The cmd tool is only available on Windows.".into());
+    }
+    let shell = existing_under_var(lookup, "SystemRoot", &["System32", "cmd.exe"])
+        .or_else(|| lookup.find_on_path("cmd.exe", platform))
+        .ok_or("No cmd.exe found. Windows Command Prompt is required for the cmd tool.")?;
+    let args = CMD_ARGS.iter().map(|arg| arg.to_string()).collect();
+    Ok(ShellConfig { shell, args, command_transport: CommandTransport::Argv })
+}
+
+/// [`resolve_cmd_config`] for this process.
+pub fn cmd_config() -> Result<ShellConfig, String> {
+    resolve_cmd_config(ShellPlatform::current(), &SystemShellLookup)
+}
+
 
 /// `System32\taskkill.exe` under `system_root`, or under `C:\Windows` when it is unset or empty.
 pub fn taskkill_exe(system_root: Option<OsString>) -> PathBuf {

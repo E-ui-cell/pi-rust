@@ -40,6 +40,12 @@ jobs:
       - name: Test Windows Console compatibility helpers
         run: cargo +nightly test --locked -p pi-tui --lib windows_
 
+      - name: Test Windows shell discovery and native shell backends
+        run: |
+          cargo +nightly test --locked -p pi-coding-agent --lib platform::shell::tests
+          cargo +nightly test --locked -p pi-coding-agent --lib tools::tests::shell
+          cargo +nightly test --locked -p pi-coding-agent --lib tools::tests::registry_exposes_all_tools
+
       - name: Build the Pi CLI for Windows 7 and Core 2 Duo
         env:
           # T7250 is a Merom/Core 2 CPU: SSSE3 is supported, SSE4.x and AVX are not.
