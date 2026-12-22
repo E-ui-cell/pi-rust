@@ -399,12 +399,14 @@ fn transient_search_error(error: &ProviderRequestError) -> bool {
     if error.aborted {
         return false;
     }
+    let text = format!("{} {}", error.message, error.body.as_deref().unwrap_or_default()).to_ascii_lowercase();
+    if text.contains("resource_exhausted") || text.contains("quota_exhausted") {
+        return false;
+    }
     if matches!(error.status, Some(429 | 500 | 502 | 503 | 504)) {
         return true;
     }
-    let text = format!("{} {}", error.message, error.body.as_deref().unwrap_or_default()).to_ascii_lowercase();
     [
-        "resource_exhausted",
         "model_capacity_exhausted",
         "temporarily unavailable",
         "connection reset",
@@ -429,10 +431,16 @@ fn json_search_failure(value: &Value) -> Option<SearchAttemptFailure> {
     let code = error["code"].as_u64().or_else(|| error["code"].as_str().and_then(|value| value.parse::<u64>().ok()));
     let status = error["status"].as_str().unwrap_or_default();
     let message = error["message"].as_str().unwrap_or("Google Search request failed");
-    let transient = matches!(code, Some(429 | 500 | 502 | 503 | 504))
-        || ["RESOURCE_EXHAUSTED", "MODEL_CAPACITY_EXHAUSTED", "UNAVAILABLE"]
-            .iter()
-            .any(|marker| status.eq_ignore_ascii_case(marker) || message.to_ascii_uppercase().contains(marker));
+    let status_upper = status.to_ascii_uppercase();
+    let message_upper = message.to_ascii_uppercase();
+    let quota_exhausted = ["RESOURCE_EXHAUSTED", "QUOTA_EXHAUSTED"]
+        .iter()
+        .any(|marker| status_upper.contains(marker) || message_upper.contains(marker));
+    let transient = !quota_exhausted
+        && (matches!(code, Some(429 | 500 | 502 | 503 | 504))
+            || ["MODEL_CAPACITY_EXHAUSTED", "UNAVAILABLE"]
+                .iter()
+                .any(|marker| status_upper.contains(marker) || message_upper.contains(marker)));
     Some(SearchAttemptFailure {
         message: format!("Antigravity Code Assist search returned an error: {error}"),
         transient,
@@ -975,6 +983,32 @@ mod google_search_tests {
             project_hint_for_auth_method(None, Some("configured-project".into())),
             Some("configured-project".into())
         );
+    }
+
+    #[test]
+    fn search_quota_exhaustion_is_not_retried_but_transient_429_is() {
+        let quota = ProviderRequestError {
+            status: Some(429),
+            body: Some(r#"{"error":{"status":"RESOURCE_EXHAUSTED"}}"#.into()),
+            ..ProviderRequestError::default()
+        };
+        assert!(!transient_search_error(&quota));
+
+        let transient = ProviderRequestError {
+            status: Some(429),
+            body: Some("temporary rate limit".into()),
+            ..ProviderRequestError::default()
+        };
+        assert!(transient_search_error(&transient));
+
+        let wrapped = json!({
+            "error": {
+                "code": 429,
+                "status": "Too Many Requests",
+                "message": "{\\"error\\":{\\"status\\":\\"RESOURCE_EXHAUSTED\\"}}"
+            }
+        });
+        assert!(!json_search_failure(&wrapped).unwrap().transient);
     }
 
     #[tokio::test]
