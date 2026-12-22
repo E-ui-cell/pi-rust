@@ -48,6 +48,9 @@ jobs:
           cargo +nightly test --locked -p pi-coding-agent --lib tools::tests::shell
           cargo +nightly test --locked -p pi-coding-agent --lib tools::tests::registry_exposes_all_tools
 
+      - name: Test Antigravity native provider request handling
+        run: cargo +nightly test --locked -p pi-ai antigravity_native
+
       - name: Build the Pi CLI for Windows 7 and Core 2 Duo
         env:
           # T7250 is a Merom/Core 2 CPU: SSSE3 is supported, SSE4.x and AVX are not.
