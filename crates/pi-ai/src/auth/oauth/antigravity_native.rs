@@ -19,7 +19,8 @@ use crate::types::now_ms;
 
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const REFRESH_TIMEOUT: Duration = Duration::from_secs(20);
-const MIN_TOKEN_LIFETIME_MS: i64 = 5 * 60 * 1000;
+// Match Gemma-Lite: use the current access token until it has less than one minute left.
+const MIN_TOKEN_LIFETIME_MS: i64 = 60 * 1000;
 
 static REFRESH_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 
