@@ -178,7 +178,13 @@ pub(crate) fn external_auth_method() -> Option<String> {
     read_external_credential()
         .ok()
         .flatten()
-        .and_then(|credential| credential.extra.get("auth_method").and_then(Value::as_str).map(str::to_string))
+        .and_then(|credential| {
+            credential
+                .extra
+                .get("auth_method")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+        })
 }
 
 fn read_external_credential() -> AuthResult<Option<OAuthCredential>> {

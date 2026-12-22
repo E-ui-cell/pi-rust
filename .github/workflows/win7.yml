@@ -1,17 +1,20 @@
 name: Windows 7 Core 2 Duo build
 
 on:
+  push:
+    branches: [win7]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: win7-build-${{ github.event.pull_request.number || github.ref }}
+  group: win7-x64-build
   cancel-in-progress: true
 
 jobs:
   build:
+    if: github.ref == 'refs/heads/win7'
     name: Build x86_64 Windows 7 MSVC
     runs-on: windows-2022
     timeout-minutes: 90

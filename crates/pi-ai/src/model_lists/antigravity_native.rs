@@ -12,7 +12,8 @@ use crate::auth::oauth::external_auth_method;
 use crate::providers::antigravity_acp::with_levels;
 use crate::providers::antigravity_native::{
     API_CLIENT, CLIENT_METADATA, antigravity_user_agent, cached_code_assist_project,
-    project_hint_for_auth_method, remember_code_assist_project, remember_search_model_ids, web_search_model_ids,
+    project_hint_for_auth_method, remember_code_assist_project, remember_search_model_ids,
+    web_search_model_ids,
 };
 use crate::types::Model;
 

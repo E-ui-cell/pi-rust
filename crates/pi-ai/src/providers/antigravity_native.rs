@@ -267,7 +267,10 @@ fn project_hint(options: &StreamOptions) -> Option<String> {
 }
 
 /// Agy does not send GOOGLE_CLOUD_PROJECT for consumer OAuth accounts.
-pub(crate) fn project_hint_for_auth_method(auth_method: Option<&str>, project: Option<String>) -> Option<String> {
+pub(crate) fn project_hint_for_auth_method(
+    auth_method: Option<&str>,
+    project: Option<String>,
+) -> Option<String> {
     if auth_method.is_some_and(|method| method.trim().eq_ignore_ascii_case("consumer")) {
         None
     } else {
@@ -960,7 +963,10 @@ mod google_search_tests {
 
     #[test]
     fn consumer_account_does_not_receive_explicit_project_override() {
-        assert_eq!(project_hint_for_auth_method(Some("consumer"), Some("wrong-project".into())), None);
+        assert_eq!(
+            project_hint_for_auth_method(Some("consumer"), Some("wrong-project".into())),
+            None
+        );
         assert_eq!(
             project_hint_for_auth_method(Some("enterprise"), Some("enterprise-project".into())),
             Some("enterprise-project".into())

@@ -158,7 +158,9 @@ fn classifies_retryable_assistant_errors() {
     assert!(!is_retryable_assistant_error(&AssistantMessage::default()));
 
     let exhausted = r#"{"error":{"message":"inner Code Assist error: RESOURCE_EXHAUSTED","code":429,"status":"Too Many Requests"}}"#;
-    assert!(!is_retryable_assistant_error(&provider_error_message("google-antigravity-native", exhausted)));
+    assert!(
+        !is_retryable_assistant_error(&provider_error_message("google-antigravity-native", exhausted))
+    );
     assert!(is_retryable_assistant_error(&provider_error_message("google", exhausted)));
 }
 
