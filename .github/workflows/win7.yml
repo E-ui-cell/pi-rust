@@ -1,6 +1,7 @@
 name: Windows 7 Core 2 Duo build
 
 # One x86_64 Win7 build per branch push; no model-catalogue or live provider probes.
+# Tests below cover local console and shell behavior only.
 
 on:
   push:
