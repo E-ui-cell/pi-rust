@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
-use super::build_params;
+use super::{build_antigravity_params, build_params};
 use super::convert::{
     convert_messages, convert_tools, function_calling_mode, requires_tool_call_id, supports_strict_tool_sampling,
 };
@@ -201,6 +201,71 @@ fn strict_tools_use_validated_mode_on_gemini3() {
     assert_eq!(function_calling_mode(std::slice::from_ref(&tool), Some("none"), true), Ok(Some("NONE")));
     let error = function_calling_mode(&[tool], None, false).unwrap_err();
     assert!(error.contains("Tool \"test_tool\" requires JSON-schema constrained sampling"));
+}
+
+#[test]
+fn antigravity_tools_use_code_assist_parameters_and_clean_schema_extensions() {
+    let schema = json!({
+        "type": "object",
+        "x-provider-note": "transport-only",
+        "properties": {
+            "x-client-field": {"type": "string", "x-mcp-header": "transport-only"},
+            "items": {
+                "type": "array",
+                "items": {"type": ["string", "integer", "null"], "x-mcp-header": "transport-only"}
+            }
+        },
+        "required": ["x-client-field"]
+    });
+    let target = model("google-generative-ai", "google-antigravity-native", "gemini-3.8-flash", false);
+    let context = Context {
+        messages: vec![Message::user("Hi")],
+        tools: vec![Tool::new("test_tool", "A test tool", schema.clone())],
+        ..Context::default()
+    };
+    let options = StreamOptions::default();
+
+    let native = build_antigravity_params(&target, &context, &options).unwrap();
+    let declaration = &native["config"]["tools"][0]["functionDeclarations"][0];
+    assert!(declaration.get("parameters").is_some());
+    assert!(declaration.get("parametersJsonSchema").is_none());
+
+    let parameters = &declaration["parameters"];
+    assert!(parameters.get("x-provider-note").is_none());
+    assert_eq!(parameters["properties"]["x-client-field"]["type"], "string");
+    assert!(parameters["properties"]["x-client-field"].get("x-mcp-header").is_none());
+    let item_schema = &parameters["properties"]["items"]["items"];
+    assert!(item_schema.get("type").is_none());
+    assert_eq!(item_schema["nullable"], true);
+    let any_of = item_schema["anyOf"].as_array().unwrap();
+    assert_eq!(any_of, &[json!({"type": "string"}), json!({"type": "integer"})]);
+    assert_eq!(context.tools[0].parameters, schema);
+
+    // The public Gemini Developer API wire format remains unchanged.
+    let generic = build_params(&target, &context, &options, false).unwrap();
+    let generic_declaration = &generic["config"]["tools"][0]["functionDeclarations"][0];
+    assert!(generic_declaration.get("parametersJsonSchema").is_some());
+    assert!(generic_declaration.get("parameters").is_none());
+}
+
+#[test]
+fn antigravity_removes_trailing_model_turns_from_history() {
+    let target = model("google-generative-ai", "google-antigravity-native", "gemini-3.8-flash", false);
+    let context = Context {
+        messages: vec![
+            Message::user("Previous prompt"),
+            assistant(&target, vec![ContentBlock::text("Previous response")]),
+        ],
+        ..Context::default()
+    };
+
+    let native = build_antigravity_params(&target, &context, &StreamOptions::default()).unwrap();
+    let contents = native["contents"].as_array().unwrap();
+    assert_eq!(contents.len(), 1);
+    assert_eq!(contents[0]["role"], "user");
+
+    let generic = build_params(&target, &context, &StreamOptions::default(), false).unwrap();
+    assert_eq!(generic["contents"].as_array().unwrap().len(), 2);
 }
 
 fn mapped(id: &str, entries: &[(&str, Option<&str>)]) -> Model {

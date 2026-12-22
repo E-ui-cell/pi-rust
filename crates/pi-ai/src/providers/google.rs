@@ -73,6 +73,35 @@ pub(crate) fn build_params(
     options: &StreamOptions,
     vertex: bool,
 ) -> Result<Value, String> {
+    build_params_with_tool_parameters(model, context, options, vertex, false)
+}
+
+/// Build parameters for native Antigravity Code Assist.
+///
+/// Code Assist follows the Gemini FunctionDeclaration.parameters shape used by
+/// Gemma Lite and Agy Open Astra, rather than the Developer API's
+/// parametersJsonSchema field. Its history also must not end on a model turn.
+pub(crate) fn build_antigravity_params(
+    model: &Model,
+    context: &Context,
+    options: &StreamOptions,
+) -> Result<Value, String> {
+    let mut params = build_params_with_tool_parameters(model, context, options, false, true)?;
+    if let Some(contents) = params.get_mut("contents").and_then(Value::as_array_mut) {
+        while contents.len() > 1 && contents.last().is_some_and(|turn| turn["role"] == "model") {
+            contents.pop();
+        }
+    }
+    Ok(params)
+}
+
+fn build_params_with_tool_parameters(
+    model: &Model,
+    context: &Context,
+    options: &StreamOptions,
+    vertex: bool,
+    use_parameters: bool,
+) -> Result<Value, String> {
     let contents = convert_messages(model, context);
     let mut config = Map::new();
     if let Some(temperature) = options.temperature {
@@ -89,7 +118,7 @@ pub(crate) fn build_params(
     let strict = supports_strict_tool_sampling(&model.id);
     if !context.tools.is_empty() {
         let mode = function_calling_mode(&context.tools, options.tool_choice.as_deref(), strict)?;
-        if let Some(tools) = convert_tools(&context.tools, false, strict)? {
+        if let Some(tools) = convert_tools(&context.tools, use_parameters, strict)? {
             config.insert("tools".into(), tools);
         }
         if let Some(mode) = mode {

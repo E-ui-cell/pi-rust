@@ -167,7 +167,7 @@ pub struct AntigravityNative;
 
 impl ApiProvider for AntigravityNative {
     fn stream(&self, model: &Model, context: &Context, options: StreamOptions) -> AssistantMessageEventStream {
-        let mut params = match google::build_params(model, context, &options, false) {
+        let mut params = match google::build_antigravity_params(model, context, &options) {
             Ok(params) => params,
             Err(error) => return error_stream(model, StopReason::Error, error),
         };
@@ -827,7 +827,7 @@ mod tests {
 mod stream_tests {
     use super::*;
     use crate::providers::mock_server::{MockResponse, MockServer, collect, frame};
-    use crate::types::{Message, StopReason};
+    use crate::types::{Message, StopReason, Tool};
 
     #[tokio::test]
     async fn streams_wrapped_antigravity_response_using_shared_google_normalizer() {
@@ -865,6 +865,17 @@ mod stream_tests {
         let context = Context {
             system_prompt: Some("Be precise".into()),
             messages: vec![Message::user("hello")],
+            tools: vec![Tool::new(
+                "read_file",
+                "Read a file",
+                json!({
+                    "type": "object",
+                    "properties": {
+                        "path": {"type": "string", "x-mcp-header": "transport-only"}
+                    },
+                    "required": ["path"]
+                }),
+            )],
             ..Context::default()
         };
         let options = StreamOptions {
@@ -910,6 +921,12 @@ mod stream_tests {
         assert_eq!(envelope["requestType"], "agent");
         assert_eq!(envelope["request"]["systemInstruction"]["role"], "user");
         assert!(envelope["request"].get("safetySettings").is_none());
+
+        let declaration = &envelope["request"]["tools"][0]["functionDeclarations"][0];
+        assert!(declaration.get("parameters").is_some());
+        assert!(declaration.get("parametersJsonSchema").is_none());
+        assert_eq!(declaration["parameters"]["properties"]["path"]["type"], "string");
+        assert!(declaration["parameters"]["properties"]["path"].get("x-mcp-header").is_none());
     }
 }
 
