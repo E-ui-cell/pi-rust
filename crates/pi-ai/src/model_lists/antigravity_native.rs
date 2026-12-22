@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use serde_json::{Value, json};
 
 use super::{MODEL_LIST_TIMEOUT, ModelListContext, Personalized};
-use crate::auth::oauth::external_auth_method;
+use crate::auth::oauth::{current_external_access_token, external_auth_method};
 use crate::providers::antigravity_acp::with_levels;
 use crate::providers::antigravity_native::{
     API_CLIENT, CLIENT_METADATA, antigravity_user_agent, cached_code_assist_project,
@@ -269,7 +269,13 @@ pub(crate) async fn personalize_antigravity_native_catalog(
     catalog: Vec<Model>,
     context: &ModelListContext,
 ) -> Result<Personalized, String> {
-    let Some(token) = context.key() else {
+    // Match native generation: use the current shared Agy token when available, and fall back
+    // to the credential resolved by Pi when the Agy token file is absent.
+    let external_token = current_external_access_token(context.cancel.clone())
+        .await
+        .map_err(|error| error.to_string())?;
+    let token = external_token.as_deref().or_else(|| context.key());
+    let Some(token) = token else {
         return Ok(Personalized::Models(catalog));
     };
     let endpoint = endpoint(context, &catalog);
