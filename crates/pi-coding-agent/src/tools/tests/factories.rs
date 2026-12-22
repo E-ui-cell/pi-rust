@@ -11,8 +11,9 @@ use tokio_util::sync::CancellationToken;
 use super::{noop, text};
 use crate::settings::SettingsManager;
 use crate::tools::{
-    ALL_TOOLS, OutputAccumulator, ReadTool, ReadToolOptions, ToolsOptions, create_all_tools, create_coding_tools,
-    create_powershell_tool, create_read_only_tools, create_tool, create_tools_with_options, tool_info,
+    ALL_TOOLS, OutputAccumulator, ReadTool, ReadToolOptions, ToolsOptions, create_all_tools, create_cmd_tool,
+    create_coding_tools, create_powershell_tool, create_read_only_tools, create_tool, create_tools_with_options,
+    tool_info,
 };
 
 const PNG_1X1: &str =
@@ -33,6 +34,7 @@ fn factories_build_the_upstream_tool_sets() {
     expected.sort_unstable();
     assert_eq!(all.keys().copied().collect::<Vec<_>>(), expected);
     assert_eq!(create_tool("powershell", dir.path()).is_some(), cfg!(windows));
+    assert_eq!(create_tool("cmd", dir.path()).is_some(), cfg!(windows));
     assert!(create_tools_with_options(&["read", "nope"], dir.path(), &options).is_err());
 }
 
@@ -41,7 +43,11 @@ fn file_and_shell_tools_prefer_strict_sampling() {
     let dir = tempfile::tempdir().unwrap();
     let all = create_all_tools(dir.path(), &ToolsOptions::default());
     let powershell = create_powershell_tool(dir.path(), Default::default());
-    let strict = ["read", "bash", "edit", "write"].iter().map(|name| all[name].clone()).chain([powershell]);
+    let mut strict: Vec<_> = ["read", "bash", "edit", "write"].iter().map(|name| all[name].clone()).collect();
+    strict.push(powershell);
+    if cfg!(windows) {
+        strict.push(create_cmd_tool(dir.path(), Default::default()));
+    }
     for tool in strict {
         assert_eq!(tool.constrained_sampling(), Some(json!({ "type": "json_schema", "strict": "prefer" })));
         assert_eq!(tool.declaration().constrained_sampling, tool.constrained_sampling());
@@ -64,6 +70,7 @@ fn tools_carry_their_prompt_snippets_and_guidelines() {
         assert_eq!(tool.prompt_guidelines(), info.guidelines, "{name}");
     }
     assert_eq!(tool_info("powershell").unwrap().snippet, "Execute PowerShell commands");
+    assert!(tool_info("cmd").unwrap().snippet.contains("Command Prompt"));
 }
 
 #[test]

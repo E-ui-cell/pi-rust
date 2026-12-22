@@ -3,6 +3,7 @@
 pub mod acp;
 pub mod anthropic;
 pub mod antigravity_acp;
+pub mod antigravity_native;
 pub mod aws;
 pub mod azure_openai_responses;
 pub mod bedrock;

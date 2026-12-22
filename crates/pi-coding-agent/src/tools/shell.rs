@@ -1,4 +1,4 @@
-//! Shell tools (`bash`, `powershell`): run a command, stream output, keep the tail, and save
+//! Shell tools (`bash`, `powershell`, `cmd`): run a command, stream output, keep the tail, and save
 //! the full output when truncated. Port of upstream `createShellToolDefinition`.
 
 use std::collections::BTreeMap;
@@ -65,7 +65,7 @@ pub type ShellSpawnHook = Arc<dyn Fn(ShellSpawnContext) -> ShellSpawnContext + S
 /// Supplies the `PI_*` session variables; the default reads [`set_session_environment`].
 pub type SessionEnvironmentFn = Arc<dyn Fn() -> BTreeMap<String, String> + Send + Sync>;
 
-/// A shell tool. `bash` and `powershell` are both this type with different configs.
+/// A shell tool. Bash, PowerShell, and CMD share this implementation with different configs.
 pub struct ShellTool {
     pub(super) config: ShellToolConfig,
     pub(super) cwd: PathBuf,

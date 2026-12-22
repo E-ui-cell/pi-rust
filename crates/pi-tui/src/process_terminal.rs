@@ -188,13 +188,23 @@ impl ProcessTerminal {
     }
 }
 
+/// Console output bits required for VT processing.
+#[cfg(any(windows, test))]
+const ENABLE_PROCESSED_OUTPUT: u32 = 0x0001;
+#[cfg(any(windows, test))]
+const ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x0004;
+
+#[cfg(any(windows, test))]
+fn virtual_terminal_output_mode(current: u32) -> u32 {
+    current | ENABLE_PROCESSED_OUTPUT | ENABLE_VIRTUAL_TERMINAL_PROCESSING
+}
+
 /// Adds VT input, window input, and VT output processing to the console modes.
 #[cfg(windows)]
 fn enable_windows_console_modes() {
     use crossterm_winapi::{ConsoleMode, Handle};
     const ENABLE_WINDOW_INPUT: u32 = 0x0008;
     const ENABLE_VIRTUAL_TERMINAL_INPUT: u32 = 0x0200;
-    const ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x0004;
     if let Ok(mode) = Handle::current_in_handle().map(ConsoleMode::from)
         && let Ok(current) = mode.mode()
     {
@@ -203,7 +213,8 @@ fn enable_windows_console_modes() {
     if let Ok(mode) = Handle::current_out_handle().map(ConsoleMode::from)
         && let Ok(current) = mode.mode()
     {
-        let _ = mode.set_mode(current | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+        // Microsoft requires processed output to be enabled for VT sequences to be parsed.
+        let _ = mode.set_mode(virtual_terminal_output_mode(current));
     }
 }
 
@@ -402,5 +413,19 @@ mod tests {
     fn formats_utc_timestamps() {
         assert_eq!(format_timestamp(0), "1970-01-01_00-00-00");
         assert_eq!(format_timestamp(1_700_000_000), "2023-11-14_22-13-20");
+    }
+}
+
+#[cfg(test)]
+mod windows_console_mode_tests {
+    use super::{ENABLE_PROCESSED_OUTPUT, ENABLE_VIRTUAL_TERMINAL_PROCESSING, virtual_terminal_output_mode};
+
+    #[test]
+    fn enables_required_vt_output_flags_without_clearing_other_flags() {
+        let current = 0x0008 | 0x0040;
+        let enabled = virtual_terminal_output_mode(current);
+        assert_eq!(enabled & ENABLE_PROCESSED_OUTPUT, ENABLE_PROCESSED_OUTPUT);
+        assert_eq!(enabled & ENABLE_VIRTUAL_TERMINAL_PROCESSING, ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+        assert_eq!(enabled & (0x0008 | 0x0040), 0x0008 | 0x0040);
     }
 }

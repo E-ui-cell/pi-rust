@@ -20,6 +20,15 @@ One binary has these parts:
 
 Website and documentation: [pi-rust.com](https://pi-rust.com).
 
+## Why this downstream fork exists
+
+This downstream fork keeps a Windows 7 x64 build path tuned for the Intel Core 2 Duo baseline. The `win7` branch carries the older-target build configuration, Windows console input/output work, native CMD support, and CI checks for the target executable and CPU feature baseline. The original Pi binary was already observed running on Windows 7 with VxKex before this porting work; that baseline observation is separate from the changes in this branch. This fork does not claim that VxKex upgrades the Windows 7 console host or that every Windows 7 console supports the full modern VT colour set.
+
+The fork also adds a native Google Antigravity Code Assist API provider adapted from [Agy Open Astra](https://github.com/E-ui-cell/agy-open-astra). It is separate from pi-rust's existing `google-antigravity` ACP provider and uses the unique provider ID `google-antigravity-native`. Its model definitions use the `google-generative-ai` API family, but the provider identity routes requests through Antigravity's `/v1internal` Code Assist methods, not the public Gemini `/models/{id}` endpoint. It discovers the signed-in account's models with `loadCodeAssist` and `fetchAvailableModels`. It prefers the live Agy credential at `~/.gemini/antigravity-cli/antigravity-oauth-token` for generation, model discovery and Search, refreshes it in place, and falls back to Pi's `~/.pi/agent/auth.json` only when the shared Agy token file is absent. It follows Agy's consumer-versus-enterprise project selection, omits Gemini Developer API `safetySettings`, and leaves `maxOutputTokens` unset unless explicitly configured.
+
+When the Antigravity credential is available, the coding agent also exposes a built-in `web_search` tool. It uses the same account's native Google Search grounding through a separate Code Assist `:generateContent` request with `googleSearch` and `includeServerSideToolInvocations`, and returns the answer only when Google's `groundingMetadata` contains real queries or source URLs.
+
+
 ## Install
 
 Linux, Android (Termux on arm64 or x86_64), and macOS:
@@ -75,7 +84,7 @@ Run `pi --help` to see all options. In interactive mode, type `/` to see the com
 | [Interactive commands](crates/pi-coding-agent/docs/commands.md) | `/diff`, `/context`, `/export`, `/init`, `/review`, `/undo`, `/retry`, and prompt history |
 | [CLI commands and flags](crates/pi-coding-agent/docs/cli.md) | `pi completion`, `pi doctor`, `pi sessions`, `pi stats`, run limits, structured output, and `pi extensions` |
 | [Extension marketplace](crates/pi-coding-agent/docs/marketplace.md) | Find, install, update, and remove native Rust extensions |
-| [Providers](crates/pi-coding-agent/docs/providers.md) | Wire protocols, logins, Cursor, Google Antigravity, `disabledProviders`, OpenRouter, and account model lists |
+| [Providers](crates/pi-coding-agent/docs/providers.md) | Wire protocols, logins, Cursor, Google Antigravity ACP and native HTTP, `disabledProviders`, OpenRouter, and account model lists |
 | [Status line](crates/pi-coding-agent/docs/status-line.md) | The `marketplace:statusline` extension and the move from the built-in status line |
 | [Terminal](crates/pi-coding-agent/docs/terminal.md) | Themes, notifications, and the `marketplace:iterm2` extension |
 | [ACP mode](crates/pi-coding-agent/docs/acp.md) | `pi --mode acp` for Zed and other editors |

@@ -152,19 +152,22 @@ pub fn spawn_reader(core: Arc<Mutex<Core>>, sink: TerminalSink) -> ReaderThread 
                     continue;
                 }
                 let Ok(records) = console.read_console_input() else { continue };
-                let mut units: Vec<u16> = Vec::new();
+                let mut text = String::new();
                 for record in records {
                     match record {
-                        InputRecord::KeyEvent(key) if key.key_down && key.u_char != 0 => {
+                        InputRecord::KeyEvent(key) if key.key_down => {
                             for _ in 0..key.repeat_count.max(1) {
-                                units.push(key.u_char);
+                                if key.u_char != 0 {
+                                    text.push_str(&decode_utf16_units(&mut high_surrogate, &[key.u_char]));
+                                } else if let Some(sequence) = windows_key_sequence(key.virtual_key_code) {
+                                    text.push_str(sequence);
+                                }
                             }
                         }
                         InputRecord::WindowBufferSizeEvent(_) => sink.resize(),
                         _ => {}
                     }
                 }
-                let text = decode_utf16_units(&mut high_surrogate, &units);
                 if !text.is_empty()
                     && let Ok(mut core) = core.lock()
                 {
@@ -187,4 +190,77 @@ pub fn decode_utf16_units(high_surrogate: &mut Option<u16>, units: &[u16]) -> St
         *high_surrogate = all.pop();
     }
     char::decode_utf16(all).map(|c| c.unwrap_or('\u{FFFD}')).collect()
+}
+
+/// Converts Win32 virtual-key codes without Unicode characters to the legacy VT sequences that
+/// the shared key parser already understands. Classic Console input records report navigation
+/// and function keys this way (with a zero Unicode character).
+#[cfg(any(windows, test))]
+fn windows_key_sequence(virtual_key_code: u16) -> Option<&'static str> {
+    Some(match virtual_key_code {
+        0x21 => "\x1b[5~",  // VK_PRIOR
+        0x22 => "\x1b[6~",  // VK_NEXT
+        0x23 => "\x1b[F",   // VK_END
+        0x24 => "\x1b[H",   // VK_HOME
+        0x25 => "\x1b[D",   // VK_LEFT
+        0x26 => "\x1b[A",   // VK_UP
+        0x27 => "\x1b[C",   // VK_RIGHT
+        0x28 => "\x1b[B",   // VK_DOWN
+        0x2D => "\x1b[2~",  // VK_INSERT
+        0x2E => "\x1b[3~",  // VK_DELETE
+        0x70 => "\x1bOP",   // VK_F1
+        0x71 => "\x1bOQ",   // VK_F2
+        0x72 => "\x1bOR",   // VK_F3
+        0x73 => "\x1bOS",   // VK_F4
+        0x74 => "\x1b[15~", // VK_F5
+        0x75 => "\x1b[17~", // VK_F6
+        0x76 => "\x1b[18~", // VK_F7
+        0x77 => "\x1b[19~", // VK_F8
+        0x78 => "\x1b[20~", // VK_F9
+        0x79 => "\x1b[21~", // VK_F10
+        0x7A => "\x1b[23~", // VK_F11
+        0x7B => "\x1b[24~", // VK_F12
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod windows_key_sequence_tests {
+    use super::windows_key_sequence;
+
+    #[test]
+    fn maps_navigation_and_function_keys_to_legacy_sequences() {
+        for (virtual_key, expected) in [
+            (0x21, "\x1b[5~"),
+            (0x22, "\x1b[6~"),
+            (0x23, "\x1b[F"),
+            (0x24, "\x1b[H"),
+            (0x25, "\x1b[D"),
+            (0x26, "\x1b[A"),
+            (0x27, "\x1b[C"),
+            (0x28, "\x1b[B"),
+            (0x2D, "\x1b[2~"),
+            (0x2E, "\x1b[3~"),
+            (0x70, "\x1bOP"),
+            (0x71, "\x1bOQ"),
+            (0x72, "\x1bOR"),
+            (0x73, "\x1bOS"),
+            (0x74, "\x1b[15~"),
+            (0x75, "\x1b[17~"),
+            (0x76, "\x1b[18~"),
+            (0x77, "\x1b[19~"),
+            (0x78, "\x1b[20~"),
+            (0x79, "\x1b[21~"),
+            (0x7A, "\x1b[23~"),
+            (0x7B, "\x1b[24~"),
+        ] {
+            assert_eq!(windows_key_sequence(virtual_key), Some(expected), "VK {virtual_key:#04x}");
+        }
+    }
+
+    #[test]
+    fn ignores_virtual_keys_without_a_terminal_sequence() {
+        assert_eq!(windows_key_sequence(0x41), None); // VK_A produces text via u_char.
+        assert_eq!(windows_key_sequence(0x10), None); // VK_SHIFT is a modifier, not input text.
+    }
 }

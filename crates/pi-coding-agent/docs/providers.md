@@ -41,6 +41,26 @@ To log in to Google Antigravity:
 
 [Subscription providers](../../../docs/providers/subscription-providers.md) has the protocol details.
 
+## Google Antigravity native Code Assist API (pi-rust extension)
+
+`google-antigravity-native` is a separate native provider for Google's Antigravity Code Assist API. It does not start or depend on the Antigravity ACP server used by `google-antigravity`.
+
+Its model definitions use `api: "google-generative-ai"` and `provider: "google-antigravity-native"`. The unique provider ID selects Antigravity's Code Assist transport, separate from the Gemini Developer API. It negotiates the account project with `/v1internal:loadCodeAssist`, fetches account models with `/v1internal:fetchAvailableModels`, and streams generation through `/v1internal:streamGenerateContent?alt=sse`. Each generation request uses the Code Assist envelope (`project`, `requestId`, `request`, `model`, `userAgent`, and `requestType`).
+
+When Agy Open Astra is already signed in, pi reads the live OAuth token at `~/.gemini/antigravity-cli/antigravity-oauth-token` (on Windows: `%USERPROFILE%\.gemini\antigravity-cli\antigravity-oauth-token`). If that file exists, generation, model discovery and Search requests prefer its current access token over a cached Pi credential and refresh it in place. Pi's `~/.pi/agent/auth.json` is only a fallback when the shared Agy token file is absent.
+
+At startup and during model refresh, pi requests the account's live model list with `fetchAvailableModels` and saves the resulting metadata in `models-store.json`. The bundled model entries are a fallback until the account catalogue is available. For `auth_method: "consumer"`, pi lets `loadCodeAssist` select the project; `GOOGLE_CLOUD_PROJECT` is only sent for non-consumer accounts, matching Agy Open Astra.
+
+Select a native model explicitly:
+
+```sh
+pi --model google-antigravity-native/gemini-3.8-flash-tiered
+```
+
+Like Gemma's Antigravity path, the native provider removes `safetySettings` from the Code Assist request instead of sending the Gemini Developer API safety field. The model catalogue's `maxTokens` is treated as a capability ceiling, not a default generation request: `generationConfig.maxOutputTokens` stays unset unless the user explicitly sets `max_tokens`, matching Gemma's `MIRA_MAX_OUTPUT_TOKENS = $null` default.
+
+When the Antigravity OAuth credential is configured, pi registers `web_search` as a built-in tool and enables it in the default tool set. The tool uses the account's native Google Search grounding through a separate Code Assist `generateContent` request with `tools: [{ googleSearch: {} }]` and `toolConfig.includeServerSideToolInvocations: true`. It returns results only when Google's response contains `groundingMetadata`, including the search queries and source URLs. Antigravity turns prefer the selected chat model; other providers prefer `MIRA_SEARCH_MODEL` (default `gemini-3.1-flash-lite`), subject to the account's advertised `webSearchModelIds`.
+
 ## ACP agents (pi-rust extension)
 
 Kiro CLI, Amp, and the agents of the ACP registry run as providers with the API `acp`. Install and manage them with `/acp`. See [ACP agents](acp-providers.md).

@@ -42,8 +42,11 @@ fn registry_exposes_all_tools() {
         assert_eq!(tool.parameters()["type"], "object");
         assert!(tool_info(name).is_some_and(|info| !info.snippet.is_empty()));
     }
+    #[cfg(windows)]
     assert_eq!(DEFAULT_TOOLS, &["read", "bash", "edit", "write"]);
-    assert_eq!(create_tools(DEFAULT_TOOLS, dir.path()).unwrap().len(), 4);
+    #[cfg(not(windows))]
+    assert_eq!(DEFAULT_TOOLS, &["read", "bash", "edit", "write"]);
+    assert_eq!(create_tools(DEFAULT_TOOLS, dir.path()).unwrap().len(), DEFAULT_TOOLS.len());
     assert!(create_tools(&["read", "nope"], dir.path()).is_err());
     assert!(create_tool("nope", dir.path()).is_none());
     assert!(tool_info("nope").is_none());

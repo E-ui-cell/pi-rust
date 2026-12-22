@@ -11,6 +11,7 @@ use crate::types::Model;
 
 mod anthropic;
 mod antigravity;
+mod antigravity_native;
 mod codex;
 mod copilot;
 mod cursor;
@@ -114,6 +115,8 @@ pub enum AccountModelList {
     Cursor,
     /// The models and thinking levels that the Antigravity ACP server offers a login.
     Antigravity,
+    /// The models advertised by the native Antigravity Code Assist API.
+    AntigravityNative,
 }
 
 impl AccountModelList {
@@ -128,6 +131,7 @@ impl AccountModelList {
             "google" => Some(Self::Google),
             "cursor" => Some(Self::Cursor),
             "google-antigravity" => Some(Self::Antigravity),
+            "google-antigravity-native" => Some(Self::AntigravityNative),
             _ => None,
         }
     }
@@ -154,6 +158,9 @@ impl AccountModelList {
             Self::Google => google::personalize_google_catalog(catalog, context).await,
             Self::Cursor => cursor::personalize_cursor_catalog(catalog, context).await,
             Self::Antigravity => antigravity::personalize_antigravity_catalog(catalog, context).await,
+            Self::AntigravityNative => {
+                antigravity_native::personalize_antigravity_native_catalog(catalog, context).await
+            }
         }
     }
 }

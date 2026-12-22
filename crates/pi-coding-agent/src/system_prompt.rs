@@ -69,7 +69,7 @@ pub struct BuildSystemPromptOptions {
 }
 
 impl BuildSystemPromptOptions {
-    /// The default tools (`read`, `bash`, `edit`, `write`) with no snippets, context, or skills.
+    /// The platform-specific default tools with no snippets, context, or skills.
     pub fn new(cwd: &Path) -> Self {
         Self {
             custom_prompt: None,
@@ -129,12 +129,19 @@ fn build_rules(selected: &[&String], guidelines: &HashMap<String, Vec<String>>, 
         }
     };
     let has = |name: &str| selected.iter().any(|tool| *tool == name);
-    let (bash, powershell) = (has("bash"), has("powershell"));
-    if (bash || powershell) && !has("grep") && !has("find") && !has("ls") {
-        add(match (bash, powershell) {
-            (true, true) => "Use bash or PowerShell for file operations like listing, searching, and finding files",
-            (false, true) => "Use PowerShell for file operations like listing, searching, and finding files",
-            _ => "Use bash for file operations like ls, rg, find",
+    let (bash, powershell, cmd) = (has("bash"), has("powershell"), has("cmd"));
+    if (bash || powershell || cmd) && !has("grep") && !has("find") && !has("ls") {
+        add(match (bash, powershell, cmd) {
+            (true, true, true) => {
+                "Use Bash for POSIX commands, PowerShell for Windows automation, and CMD for Windows batch commands"
+            }
+            (true, true, false) => "Use Bash for POSIX commands and PowerShell for Windows automation",
+            (true, false, true) => "Use Bash for POSIX commands and CMD for Windows batch commands",
+            (false, true, true) => "Use PowerShell for Windows automation and CMD for Windows batch commands",
+            (false, true, false) => "Use PowerShell for file operations and Windows automation",
+            (false, false, true) => "Use CMD for native Windows commands and batch files",
+            (true, false, false) => "Use Bash for file operations like ls, rg, find",
+            (false, false, false) => unreachable!(),
         });
     }
     for name in selected {

@@ -13,6 +13,7 @@ use serde_json::{Map, Value, json};
 use crate::settings::SettingsManager;
 
 mod bash;
+mod cmd;
 mod edit;
 pub mod edit_diff;
 mod file_changes;
@@ -34,6 +35,7 @@ mod write;
 mod tests;
 
 pub use bash::{BASH_TOOL_CONFIG, BashTool, BashToolOptions};
+pub use cmd::{CMD_TOOL_CONFIG, CmdTool, CmdToolOptions, LocalCmdOperations};
 pub use edit::EditTool;
 pub use file_changes::{FileChangeRecorder, PriorContent, SharedFileChangeRecorder, too_large_reason};
 pub use find::{FindTool, relativize_find_result_path};
@@ -52,8 +54,8 @@ pub use shell::{
     set_session_environment, shell_output_schema,
 };
 pub use shell_process::{
-    CommandTransport, LocalShellOperations, POWERSHELL_ARGS, ShellConfig, ShellDataCallback, ShellExecError,
-    ShellExecOptions, ShellOperations, bash_shell_config, powershell_shell_config, shell_env,
+    CMD_ARGS, CommandTransport, LocalShellOperations, POWERSHELL_ARGS, ShellConfig, ShellDataCallback, ShellExecError,
+    ShellExecOptions, ShellOperations, bash_shell_config, cmd_shell_config, powershell_shell_config, shell_env,
 };
 pub use write::WriteTool;
 
@@ -65,11 +67,14 @@ pub struct ToolInfo {
     pub guidelines: &'static [&'static str],
 }
 
-/// Tools enabled at startup (upstream `DEFAULT_TOOL_NAMES` in settings-manager.ts).
-pub const DEFAULT_TOOLS: &[&str] = &["read", "bash", "edit", "write"];
-/// Every built-in tool; `powershell` is registered on Windows only.
+/// Tools enabled at startup. PowerShell and CMD remain available as opt-in Windows tools.
 #[cfg(windows)]
-pub const ALL_TOOLS: &[&str] = &["read", "bash", "powershell", "edit", "write", "grep", "find", "ls"];
+pub const DEFAULT_TOOLS: &[&str] = &["read", "bash", "edit", "write"];
+#[cfg(not(windows))]
+pub const DEFAULT_TOOLS: &[&str] = &["read", "bash", "edit", "write"];
+/// Every built-in tool; PowerShell and CMD are native Windows backends.
+#[cfg(windows)]
+pub const ALL_TOOLS: &[&str] = &["read", "bash", "powershell", "cmd", "edit", "write", "grep", "find", "ls"];
 #[cfg(not(windows))]
 pub const ALL_TOOLS: &[&str] = &["read", "bash", "edit", "write", "grep", "find", "ls"];
 /// Tools of [`create_coding_tools`].
@@ -96,6 +101,7 @@ const TOOL_INFOS: &[ToolInfo] = &[
         snippet: POWERSHELL_TOOL_CONFIG.prompt_snippet,
         guidelines: POWERSHELL_TOOL_CONFIG.prompt_guidelines,
     },
+    ToolInfo { name: "cmd", snippet: CMD_TOOL_CONFIG.prompt_snippet, guidelines: CMD_TOOL_CONFIG.prompt_guidelines },
     ToolInfo {
         name: "edit",
         snippet: "Make precise file edits with exact text replacement, including multiple disjoint edits in one call",
@@ -139,6 +145,7 @@ pub struct ToolsOptions {
     pub read: ReadToolOptions,
     pub bash: BashToolOptions,
     pub powershell: PowerShellToolOptions,
+    pub cmd: CmdToolOptions,
     pub write: WriteToolOptions,
     pub edit: EditToolOptions,
     pub grep: GrepToolOptions,
@@ -147,7 +154,7 @@ pub struct ToolsOptions {
 }
 
 impl ToolsOptions {
-    /// `images.autoResize`, `shellPath`, and `shellCommandPrefix` from the settings.
+    /// `images.autoResize`, Bash `shellPath`, and Bash `shellCommandPrefix` from the settings.
     pub fn from_settings(settings: &SettingsManager) -> Self {
         Self {
             read: ReadToolOptions { auto_resize_images: settings.image_auto_resize(), ..ReadToolOptions::default() },
@@ -172,6 +179,11 @@ pub fn create_bash_tool(cwd: &Path, options: BashToolOptions) -> SharedTool {
 /// The PowerShell tool. Its local operations fail outside Windows; custom operations work anywhere.
 pub fn create_powershell_tool(cwd: &Path, options: PowerShellToolOptions) -> SharedTool {
     Arc::new(ShellTool::powershell(cwd.to_path_buf(), options))
+}
+
+/// The native Windows CMD tool. Its local operations fail outside Windows.
+pub fn create_cmd_tool(cwd: &Path, options: CmdToolOptions) -> SharedTool {
+    Arc::new(ShellTool::cmd(cwd.to_path_buf(), options))
 }
 
 pub fn create_edit_tool(cwd: &Path, options: EditToolOptions) -> SharedTool {
@@ -200,6 +212,7 @@ pub fn create_tool_with_options(name: &str, cwd: &Path, options: &ToolsOptions) 
         "read" => create_read_tool(cwd, options.read.clone()),
         "bash" => create_bash_tool(cwd, options.bash.clone()),
         "powershell" if cfg!(windows) => create_powershell_tool(cwd, options.powershell.clone()),
+        "cmd" if cfg!(windows) => create_cmd_tool(cwd, options.cmd.clone()),
         "edit" => create_edit_tool(cwd, options.edit.clone()),
         "write" => create_write_tool(cwd, options.write.clone()),
         "grep" => create_grep_tool(cwd, options.grep.clone()),

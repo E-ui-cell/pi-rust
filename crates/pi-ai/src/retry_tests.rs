@@ -104,6 +104,10 @@ fn error_message(text: &str) -> AssistantMessage {
     AssistantMessage { stop_reason: StopReason::Error, error_message: Some(text.into()), ..Default::default() }
 }
 
+fn provider_error_message(provider: &str, text: &str) -> AssistantMessage {
+    AssistantMessage { provider: provider.into(), ..error_message(text) }
+}
+
 #[test]
 fn classifies_retryable_assistant_errors() {
     for text in [
@@ -152,6 +156,12 @@ fn classifies_retryable_assistant_errors() {
         assert!(!is_retryable_assistant_error(&error_message(text)), "{text}");
     }
     assert!(!is_retryable_assistant_error(&AssistantMessage::default()));
+
+    let exhausted = r#"{"error":{"message":"inner Code Assist error: RESOURCE_EXHAUSTED","code":429,"status":"Too Many Requests"}}"#;
+    assert!(
+        !is_retryable_assistant_error(&provider_error_message("google-antigravity-native", exhausted))
+    );
+    assert!(is_retryable_assistant_error(&provider_error_message("google", exhausted)));
 }
 
 #[test]

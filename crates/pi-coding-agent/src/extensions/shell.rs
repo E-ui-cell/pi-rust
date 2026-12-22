@@ -18,8 +18,9 @@ use super::ops_async::js_update_callback;
 use super::runner::ExtensionRunner;
 use crate::agent_session::{BashResult, lock};
 use crate::tools::{
-    BashToolOptions, EditToolOptions, LocalShellOperations, ShellDataCallback, ShellExecError, ShellExecOptions,
-    ShellOperations, ShellSpawnContext, ToolsOptions, WriteToolOptions,
+    BashToolOptions, CmdToolOptions, EditToolOptions, LocalCmdOperations, LocalPowerShellOperations,
+    LocalShellOperations, ShellDataCallback, ShellExecError, ShellExecOptions, ShellOperations, ShellSpawnContext,
+    ToolsOptions, WriteToolOptions,
 };
 
 mod file_operations;
@@ -118,16 +119,20 @@ pub(crate) async fn builtin_execute(runner: &Arc<ExtensionRunner>, args: &Args) 
     if let Some(path) = options["shellPath"].as_str() {
         bash.shell_path = Some(PathBuf::from(path));
     }
+    let mut cmd = CmdToolOptions { ..tools_options.cmd.clone() };
     if let Some(key) = options["operations"].as_u64() {
         let operations: Arc<dyn ShellOperations> = Arc::new(JsShellOperations::new(runner, key));
         bash.operations = Some(operations.clone());
-        tools_options.powershell.operations = Some(operations);
+        tools_options.powershell.operations = Some(operations.clone());
+        cmd.operations = Some(operations);
     }
     if let Some(key) = options["spawnHook"].as_u64() {
         bash.spawn_hook = Some(spawn_hook(runner, key));
         tools_options.powershell.spawn_hook = bash.spawn_hook.clone();
+        cmd.spawn_hook = bash.spawn_hook.clone();
     }
     tools_options.bash = bash;
+    tools_options.cmd = cmd;
     if name == "read" {
         if let Some(resize) = options["autoResizeImages"].as_bool() {
             tools_options.read.auto_resize_images = resize;
@@ -171,7 +176,8 @@ pub(crate) async fn builtin_execute(runner: &Arc<ExtensionRunner>, args: &Args) 
 pub(crate) async fn exec(runner: &Arc<ExtensionRunner>, args: &Args) -> Result<Value, JsError> {
     let (shell, command, cwd, options) = (args.str(0)?, args.str(1)?, args.str(2)?, args.json(3));
     let operations: Arc<dyn ShellOperations> = match shell.as_str() {
-        "powershell" => Arc::new(crate::tools::LocalPowerShellOperations::default()),
+        "powershell" => Arc::new(LocalPowerShellOperations::default()),
+        "cmd" => Arc::new(LocalCmdOperations::default()),
         _ => Arc::new(LocalShellOperations::bash(options["shellPath"].as_str().map(PathBuf::from))),
     };
     let on_data = match options["dataKey"].as_u64() {

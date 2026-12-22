@@ -180,14 +180,81 @@ fn push_tool_result(model: &Model, result: &ToolResultMessage, needs_ids: bool, 
     }
 }
 
-/// Drop JSON Schema meta declarations, recursing through objects only.
+/// Sanitize JSON Schema to Google's function Schema subset.
 fn sanitize_for_open_api(schema: &Value) -> Value {
-    match schema {
-        Value::Object(object) => {
-            let entries = object.iter().filter(|(key, _)| !JSON_SCHEMA_META_KEYS.contains(&key.as_str()));
-            Value::Object(entries.map(|(key, value)| (key.clone(), sanitize_for_open_api(value))).collect())
+    let Value::Object(object) = schema else { return schema.clone() };
+    let mut cleaned = Map::new();
+
+    for (key, value) in object {
+        // These are JSON Schema metadata or MCP/provider transport annotations, not
+        // Gemini Schema fields. Property names are handled separately below.
+        if JSON_SCHEMA_META_KEYS.contains(&key.as_str()) || key.to_ascii_lowercase().starts_with("x-") {
+            continue;
         }
-        other => other.clone(),
+
+        let value = if JSON_SCHEMA_NAME_MAPS.contains(&key.as_str()) {
+            sanitize_schema_name_map(value)
+        } else if JSON_SCHEMA_SUBSCHEMAS.contains(&key.as_str()) {
+            sanitize_schema_children(value)
+        } else {
+            value.clone()
+        };
+        cleaned.insert(key.clone(), value);
+    }
+
+    // Google's Schema.type is a single enum value, not a JSON Schema type array.
+    // Translate nullable unions in the same way as Agy Open Astra.
+    if let Some(Value::Array(types)) = object.get("type") {
+        let mut union_types: Vec<String> = Vec::new();
+        let mut allows_null = false;
+        for value in types {
+            let Some(kind) = value.as_str() else { continue };
+            if kind.eq_ignore_ascii_case("null") {
+                allows_null = true;
+            } else if !union_types.iter().any(|existing| existing.eq_ignore_ascii_case(kind)) {
+                union_types.push(kind.to_string());
+            }
+        }
+
+        cleaned.remove("type");
+        match union_types.as_slice() {
+            [] => {}
+            [kind] => {
+                cleaned.insert("type".into(), Value::String(kind.clone()));
+            }
+            kinds => {
+                if !cleaned.contains_key("anyOf") {
+                    cleaned.insert(
+                        "anyOf".into(),
+                        Value::Array(kinds.iter().map(|kind| json!({"type": kind})).collect()),
+                    );
+                }
+            }
+        }
+        if allows_null {
+            cleaned.insert("nullable".into(), Value::Bool(true));
+        }
+    }
+
+    Value::Object(cleaned)
+}
+
+/// Preserve names in schema maps such as properties, but sanitize each child schema.
+fn sanitize_schema_name_map(value: &Value) -> Value {
+    let Value::Object(mapping) = value else { return value.clone() };
+    Value::Object(
+        mapping
+            .iter()
+            .map(|(name, schema)| (name.clone(), sanitize_for_open_api(schema)))
+            .collect(),
+    )
+}
+
+/// Recursively sanitize one child schema or an array of child schemas.
+fn sanitize_schema_children(value: &Value) -> Value {
+    match value {
+        Value::Array(items) => Value::Array(items.iter().map(sanitize_for_open_api).collect()),
+        other => sanitize_for_open_api(other),
     }
 }
 
@@ -266,7 +333,8 @@ pub(crate) fn convert_tools(
         declaration.insert("name".into(), json!(tool.name));
         declaration.insert("description".into(), json!(tool.description));
         if use_parameters {
-            declaration.insert("parameters".into(), sanitize_for_open_api(&parameters));
+            let parameters = sanitize_for_open_api(&parameters);
+            declaration.insert("parameters".into(), rewrite_const_as_enum(&parameters, false));
         } else {
             declaration.insert("parametersJsonSchema".into(), rewrite_const_as_enum(&parameters, false));
         }

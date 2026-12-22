@@ -2,7 +2,7 @@
 //! Gemini API wire protocol of `@google/genai`. Shared request and stream code also serves Vertex.
 
 pub(crate) mod convert;
-mod stream;
+pub(crate) mod stream;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -73,6 +73,35 @@ pub(crate) fn build_params(
     options: &StreamOptions,
     vertex: bool,
 ) -> Result<Value, String> {
+    build_params_with_tool_parameters(model, context, options, vertex, false)
+}
+
+/// Build parameters for native Antigravity Code Assist.
+///
+/// Code Assist follows the Gemini FunctionDeclaration.parameters shape used by
+/// Gemma Lite and Agy Open Astra, rather than the Developer API's
+/// parametersJsonSchema field. Its history also must not end on a model turn.
+pub(crate) fn build_antigravity_params(
+    model: &Model,
+    context: &Context,
+    options: &StreamOptions,
+) -> Result<Value, String> {
+    let mut params = build_params_with_tool_parameters(model, context, options, false, true)?;
+    if let Some(contents) = params.get_mut("contents").and_then(Value::as_array_mut) {
+        while contents.len() > 1 && contents.last().is_some_and(|turn| turn["role"] == "model") {
+            contents.pop();
+        }
+    }
+    Ok(params)
+}
+
+fn build_params_with_tool_parameters(
+    model: &Model,
+    context: &Context,
+    options: &StreamOptions,
+    vertex: bool,
+    use_parameters: bool,
+) -> Result<Value, String> {
     let contents = convert_messages(model, context);
     let mut config = Map::new();
     if let Some(temperature) = options.temperature {
@@ -89,7 +118,7 @@ pub(crate) fn build_params(
     let strict = supports_strict_tool_sampling(&model.id);
     if !context.tools.is_empty() {
         let mode = function_calling_mode(&context.tools, options.tool_choice.as_deref(), strict)?;
-        if let Some(tools) = convert_tools(&context.tools, false, strict)? {
+        if let Some(tools) = convert_tools(&context.tools, use_parameters, strict)? {
             config.insert("tools".into(), tools);
         }
         if let Some(mode) = mode {
@@ -184,6 +213,33 @@ pub(crate) fn spawn_google<P>(
 where
     P: Future<Output = Result<HttpRequest, String>> + Send + 'static,
 {
+    spawn_google_inner(model, options, label, prepare, false, false)
+}
+
+/// Antigravity Code Assist streams wrapped Gemini responses from `streamGenerateContent`.
+pub(crate) fn spawn_antigravity_stream<P>(
+    model: &Model,
+    options: StreamOptions,
+    label: &'static str,
+    prepare: P,
+) -> AssistantMessageEventStream
+where
+    P: Future<Output = Result<HttpRequest, String>> + Send + 'static,
+{
+    spawn_google_inner(model, options, label, prepare, true, false)
+}
+
+fn spawn_google_inner<P>(
+    model: &Model,
+    options: StreamOptions,
+    label: &'static str,
+    prepare: P,
+    antigravity_envelope: bool,
+    one_shot_response: bool,
+) -> AssistantMessageEventStream
+where
+    P: Future<Output = Result<HttpRequest, String>> + Send + 'static,
+{
     let (sender, stream) = event_channel();
     let model = model.clone();
     stream.with_producer(async move {
@@ -192,7 +248,7 @@ where
         let result = tokio::select! {
             biased;
             _ = cancel.cancelled() => Err(String::new()),
-            result = run(&mut out, &model, &options, label, prepare) => result,
+            result = run(&mut out, &model, &options, label, prepare, antigravity_envelope, one_shot_response) => result,
         };
         match result {
             _ if cancel.is_cancelled() => out.finish(StopReason::Aborted, Some("Request was aborted".into())),
@@ -208,6 +264,8 @@ async fn run<P>(
     options: &StreamOptions,
     label: &'static str,
     prepare: P,
+    antigravity_envelope: bool,
+    one_shot_response: bool,
 ) -> Result<StopReason, String>
 where
     P: Future<Output = Result<HttpRequest, String>>,
@@ -215,19 +273,65 @@ where
     let request = prepare.await?;
     let config =
         SendConfig { max_retries: options.max_retries.unwrap_or(0), timeout: None, report: ResponseReport::Never };
-    let response = send(&request, model, options, &config).await.map_err(google_error)?;
+    let response = send(&request, model, options, &config).await.map_err(|error| {
+        let message = google_error(error);
+        if label == "Antigravity" {
+            format!("Antigravity Code Assist POST {} failed: {message}", request.url)
+        } else {
+            message
+        }
+    })?;
     out.start();
     let mut handler = GoogleStream::new(label);
-    let mut events = std::pin::pin!(hooked_events(response, model, options));
-    while let Some(event) = events.next().await {
-        let event = event?;
-        let data = event.data.trim();
-        if data.is_empty() {
-            continue;
-        }
+    if one_shot_response {
+        let raw = response.text().await.map_err(|error| format!("Read {label} response body: {error}"))?;
         let chunk: Value =
-            serde_json::from_str(data).map_err(|error| format!("exception parsing stream chunk {data}. {error}"))?;
+            serde_json::from_str(&raw).map_err(|error| format!("exception parsing {label} response {raw}. {error}"))?;
+        if let Some(hook) = &options.on_provider_stream_event {
+            hook(&chunk, model);
+        }
+        let chunk = if antigravity_envelope { normalize_antigravity_chunk(chunk) } else { chunk };
         handler.chunk(out, model, &chunk)?;
+    } else {
+        let mut events = std::pin::pin!(hooked_events(response, model, options));
+        while let Some(event) = events.next().await {
+            let event = event?;
+            let data = event.data.trim();
+            if data.is_empty() {
+                continue;
+            }
+            let chunk: Value = serde_json::from_str(data)
+                .map_err(|error| format!("exception parsing stream chunk {data}. {error}"))?;
+            let chunk = if antigravity_envelope { normalize_antigravity_chunk(chunk) } else { chunk };
+            handler.chunk(out, model, &chunk)?;
+        }
     }
     handler.end(out)
+}
+
+/// Convert Antigravity's `{"response": GenerateContentResponse}` JSON response to
+/// the regular Gemini response. Preserve top-level errors and trace IDs for diagnostics.
+fn normalize_antigravity_chunk(chunk: Value) -> Value {
+    let Some(response) = chunk.get("response").and_then(Value::as_object) else {
+        return chunk;
+    };
+    let mut normalized = Value::Object(response.clone());
+    for field in ["usageMetadata", "responseId"] {
+        if normalized.get(field).is_none()
+            && let Some(value) = chunk.get(field)
+        {
+            normalized[field] = value.clone();
+        }
+    }
+    if normalized.get("responseId").is_none()
+        && let Some(trace_id) = chunk.get("traceId")
+    {
+        normalized["responseId"] = trace_id.clone();
+    }
+    if normalized.get("error").is_none()
+        && let Some(error) = chunk.get("error")
+    {
+        normalized["error"] = error.clone();
+    }
+    normalized
 }
