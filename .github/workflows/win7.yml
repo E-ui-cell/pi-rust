@@ -1,5 +1,7 @@
 name: Windows 7 Core 2 Duo build
 
+# One x86_64 Win7 build per branch push; no model-catalogue or live provider probes.
+
 on:
   push:
     branches: [win7]
