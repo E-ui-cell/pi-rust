@@ -35,6 +35,7 @@ mod tests;
 pub use anthropic::AnthropicOAuth;
 pub use antigravity_acp::{ANTIGRAVITY_ACP_MARKER, AntigravityAcpOAuth};
 pub use antigravity_native::AntigravityNativeOAuth;
+pub(crate) use antigravity_native::{current_external_access_token, external_auth_method};
 pub use browser::{browser_command, open_browser};
 pub use callback_server::{
     CallbackOrManual, CallbackServer, CallbackServerOptions, CompleteFn, start_callback_server,

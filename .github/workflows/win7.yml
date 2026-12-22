@@ -1,10 +1,6 @@
 name: Windows 7 Core 2 Duo build
 
 on:
-  push:
-    branches: [win7]
-  pull_request:
-    branches: [main]
   workflow_dispatch:
 
 permissions:

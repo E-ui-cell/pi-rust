@@ -162,6 +162,25 @@ impl OAuthAuth for AntigravityNativeOAuth {
     }
 }
 
+/// The live access token written by Agy Open Astra, refreshed in that file when necessary.
+pub(crate) async fn current_external_access_token(
+    cancel: CancellationToken,
+) -> AuthResult<Option<String>> {
+    let Some(credential) = read_external_credential()? else {
+        return Ok(None);
+    };
+    let credential = AntigravityNativeOAuth.refresh(&credential, cancel).await?;
+    Ok(Some(credential.access))
+}
+
+/// OAuth account kind stored by Agy ("consumer" or an enterprise auth method).
+pub(crate) fn external_auth_method() -> Option<String> {
+    read_external_credential()
+        .ok()
+        .flatten()
+        .and_then(|credential| credential.extra.get("auth_method").and_then(Value::as_str).map(str::to_string))
+}
+
 fn read_external_credential() -> AuthResult<Option<OAuthCredential>> {
     let path = token_path()?;
     let raw = match std::fs::read_to_string(&path) {

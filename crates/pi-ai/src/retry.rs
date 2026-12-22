@@ -317,6 +317,12 @@ pub fn is_retryable_assistant_error(message: &AssistantMessage) -> bool {
     let Some(error) = message.error_message.as_deref().filter(|_| message.stop_reason == StopReason::Error) else {
         return false;
     };
+    // Agy treats Code Assist RESOURCE_EXHAUSTED as quota exhaustion, not a transient 429.
+    if message.provider == "google-antigravity-native"
+        && error.to_ascii_uppercase().contains("RESOURCE_EXHAUSTED")
+    {
+        return false;
+    }
     !error.is_empty() && !NON_RETRYABLE.is_match(error) && RETRYABLE.is_match(error)
 }
 

@@ -11,8 +11,7 @@ on:
         type: boolean
         default: false
 
-# A new push to a PR cancels its older runs. On main, a waiting run gives way to a newer one,
-# and the running one finishes so Release still sees a completed CI run.
+# The win7 branch has a dedicated x86_64 Windows build. Its PR skips this multi-OS matrix.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.ref_name }}${{ inputs.trust_store_oracle && github.ref != 'refs/heads/main' && '-trust-oracle' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -24,7 +23,7 @@ env:
 
 jobs:
   lint:
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.trust_store_oracle || github.ref == 'refs/heads/main' }}
+    if: ${{ (github.event_name != 'pull_request' || github.head_ref != 'win7') && (github.event_name != 'workflow_dispatch' || !inputs.trust_store_oracle || github.ref == 'refs/heads/main') }}
     name: lint (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -55,7 +54,7 @@ jobs:
   # Each shard builds every test and runs one nextest slice. A shared nextest archive would add an
   # upload and a download to the slowest job. Shard counts aim at under 10 minutes per job.
   test:
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.trust_store_oracle || github.ref == 'refs/heads/main' }}
+    if: ${{ (github.event_name != 'pull_request' || github.head_ref != 'win7') && (github.event_name != 'workflow_dispatch' || !inputs.trust_store_oracle || github.ref == 'refs/heads/main') }}
     name: test (${{ matrix.os }}, ${{ matrix.kind && format('{0} ', matrix.kind) || '' }}${{ matrix.shard }}/${{ matrix.shards }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -147,7 +146,7 @@ jobs:
           PI_EXTENSION_RUNTIME: node
 
   install-scripts:
-    if: ${{ github.event_name != 'workflow_dispatch' || !inputs.trust_store_oracle || github.ref == 'refs/heads/main' }}
+    if: ${{ (github.event_name != 'pull_request' || github.head_ref != 'win7') && (github.event_name != 'workflow_dispatch' || !inputs.trust_store_oracle || github.ref == 'refs/heads/main') }}
     name: install scripts (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10

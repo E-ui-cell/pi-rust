@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::auth::oauth::random_uuid;
+use crate::auth::oauth::{current_external_access_token, external_auth_method, random_uuid};
 use crate::providers::common::{HttpRequest, header_map};
 use crate::providers::google;
 use crate::providers::http_stream::{ResponseReport, SendConfig, send};
@@ -167,24 +167,27 @@ pub struct AntigravityNative;
 
 impl ApiProvider for AntigravityNative {
     fn stream(&self, model: &Model, context: &Context, options: StreamOptions) -> AssistantMessageEventStream {
-        let Some(token) = options.api_key.clone().filter(|value| !value.trim().is_empty()) else {
-            return error_stream(
-                model,
-                StopReason::Error,
-                "Google Antigravity native needs the Agy Open Astra token at ~/.gemini/antigravity-cli/antigravity-oauth-token.",
-            );
-        };
-
-        let params = match google::build_params(model, context, &options, false) {
+        let mut params = match google::build_params(model, context, &options, false) {
             Ok(params) => params,
             Err(error) => return error_stream(model, StopReason::Error, error),
         };
+        remove_implicit_max_output_tokens(&mut params, options.max_tokens.is_some());
 
         let endpoint = antigravity_endpoint(model, &options);
         let prepare = {
             let model = model.clone();
             let options = options.clone();
             async move {
+                // Agy/Gemma share and refresh this file. Prefer its current token over a cached
+                // Pi auth.json copy so both clients send the same credential.
+                let token = current_external_access_token(options.cancel.clone())
+                    .await
+                    .map_err(|error| error.to_string())?
+                    .or_else(|| options.api_key.clone().filter(|value| !value.trim().is_empty()))
+                    .ok_or_else(|| {
+                        "Google Antigravity native needs the Agy token at ~/.gemini/antigravity-cli/antigravity-oauth-token."
+                            .to_string()
+                    })?;
                 let params = apply_payload_hook(params, options.on_payload.as_ref(), &model).await;
                 let (model_id, mut request) = google::to_wire(&params)?;
 
@@ -263,6 +266,30 @@ fn project_hint(options: &StreamOptions) -> Option<String> {
     })
 }
 
+/// Agy does not send GOOGLE_CLOUD_PROJECT for consumer OAuth accounts.
+pub(crate) fn project_hint_for_auth_method(auth_method: Option<&str>, project: Option<String>) -> Option<String> {
+    if auth_method.is_some_and(|method| method.trim().eq_ignore_ascii_case("consumer")) {
+        None
+    } else {
+        project
+    }
+}
+
+fn effective_project_hint(options: &StreamOptions) -> Option<String> {
+    project_hint_for_auth_method(external_auth_method().as_deref(), project_hint(options))
+}
+
+/// Catalogue maxTokens is a capability ceiling, not a request default. Gemma leaves
+/// MIRA_MAX_OUTPUT_TOKENS unset by default. Explicit pi max_tokens is preserved.
+fn remove_implicit_max_output_tokens(params: &mut Value, explicit: bool) {
+    if explicit {
+        return;
+    }
+    if let Some(config) = params.get_mut("config").and_then(Value::as_object_mut) {
+        config.remove("maxOutputTokens");
+    }
+}
+
 fn antigravity_headers(
     token: &str,
     content_type: &str,
@@ -287,7 +314,7 @@ async fn load_code_assist_project(
     model: &Model,
     options: &StreamOptions,
 ) -> Result<String, String> {
-    let explicit_project = project_hint(options);
+    let explicit_project = effective_project_hint(options);
     if let Some(project) = cached_code_assist_project(endpoint, token, explicit_project.as_deref()) {
         return Ok(project);
     }
@@ -417,7 +444,7 @@ async fn search_model_candidates(
     model: &Model,
     options: &StreamOptions,
 ) -> Result<Vec<String>, String> {
-    let project_override = project_hint(options);
+    let project_override = effective_project_hint(options);
     let advertised = match cached_search_model_ids(endpoint, token, project_override.as_deref()) {
         Some(ids) => ids,
         None => {
@@ -597,7 +624,11 @@ pub async fn google_search(
     query: &str,
     cancel: CancellationToken,
 ) -> Result<GroundedSearchResult, String> {
-    google_search_with_env(selected_model, token, query, cancel, Default::default()).await
+    let token = current_external_access_token(cancel.clone())
+        .await
+        .map_err(|error| error.to_string())?
+        .unwrap_or_else(|| token.to_string());
+    google_search_with_env(selected_model, &token, query, cancel, Default::default()).await
 }
 
 async fn google_search_with_env(
@@ -907,6 +938,37 @@ mod google_search_tests {
                 }]
             }
         })
+    }
+
+    #[test]
+    fn native_request_omits_catalogue_output_cap_unless_explicitly_set() {
+        let mut implicit = json!({
+            "model": "gemini-3.1-flash-lite",
+            "config": {
+                "maxOutputTokens": 65_536,
+                "thinkingConfig": {"thinkingLevel": "MEDIUM"}
+            }
+        });
+        remove_implicit_max_output_tokens(&mut implicit, false);
+        assert!(implicit.pointer("/config/maxOutputTokens").is_none());
+        assert_eq!(implicit.pointer("/config/thinkingConfig/thinkingLevel"), Some(&json!("MEDIUM")));
+
+        let mut explicit = json!({"config": {"maxOutputTokens": 4096}});
+        remove_implicit_max_output_tokens(&mut explicit, true);
+        assert_eq!(explicit.pointer("/config/maxOutputTokens"), Some(&json!(4096)));
+    }
+
+    #[test]
+    fn consumer_account_does_not_receive_explicit_project_override() {
+        assert_eq!(project_hint_for_auth_method(Some("consumer"), Some("wrong-project".into())), None);
+        assert_eq!(
+            project_hint_for_auth_method(Some("enterprise"), Some("enterprise-project".into())),
+            Some("enterprise-project".into())
+        );
+        assert_eq!(
+            project_hint_for_auth_method(None, Some("configured-project".into())),
+            Some("configured-project".into())
+        );
     }
 
     #[tokio::test]
