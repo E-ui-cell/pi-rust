@@ -163,11 +163,41 @@ fn antigravity_user_agent_for(os: &str, arch: &str) -> String {
     format!("antigravity/hub/2.17.0 (aidev_client; os_type={os}; arch={arch}; cl=986210228)")
 }
 
+/// Build a Gemini-compatible context without importing Gemini Developer API's default
+/// strict-sampling preference into Antigravity Code Assist requests.
+///
+/// Built-in Pi tools advertise JSON-schema sampling as "prefer". The generic Google provider
+/// interprets that as VALIDATED for Gemini 3 and rewrites schemas for strict mode. Pi-Go's
+/// Antigravity adapter sends those declarations without that automatic promotion. Keep an
+/// explicit "require" request intact; drop only preferences that Antigravity should treat as
+/// ordinary function declarations.
+fn antigravity_request_context(context: &Context) -> Context {
+    let mut context = context.clone();
+    for tool in &mut context.tools {
+        let requires_strict = tool
+            .constrained_sampling
+            .as_ref()
+            .and_then(|config| config.get("strict"))
+            .and_then(Value::as_str)
+            == Some("require");
+        if !requires_strict {
+            tool.constrained_sampling = None;
+        }
+    }
+    context
+}
+
 pub struct AntigravityNative;
 
 impl ApiProvider for AntigravityNative {
     fn stream(&self, model: &Model, context: &Context, options: StreamOptions) -> AssistantMessageEventStream {
-        let mut params = match google::build_params(model, context, &options, false) {
+        // The generic Gemini adapter promotes built-in tools' "strict: prefer" setting
+        // to functionCallingConfig.mode=VALIDATED for Gemini 3. The Antigravity Code Assist
+        // adapter in pi-go sends ordinary function declarations and leaves that mode unset.
+        // Preserve explicitly required strict tools, but do not impose strict validation just
+        // because a tool prefers it.
+        let request_context = antigravity_request_context(context);
+        let mut params = match google::build_params(model, &request_context, &options, false) {
             Ok(params) => params,
             Err(error) => return error_stream(model, StopReason::Error, error),
         };
@@ -949,6 +979,50 @@ mod google_search_tests {
                 }]
             }
         })
+    }
+
+    #[test]
+    fn antigravity_does_not_promote_preferred_tool_schemas_to_validated_mode() {
+        let mut context = Context::default();
+        let mut preferred = crate::types::Tool::new("read", "Read a file", json!({
+            "type": "object",
+            "properties": {"path": {"type": "string"}},
+            "required": ["path"]
+        }));
+        preferred.constrained_sampling = Some(json!({"type": "json_schema", "strict": "prefer"}));
+        context.tools.push(preferred);
+
+        let adapted = antigravity_request_context(&context);
+        assert!(context.tools[0].constrained_sampling.is_some(), "original context must remain unchanged");
+        assert!(adapted.tools[0].constrained_sampling.is_none());
+
+        let model = Model {
+            id: "gemini-3-flash".into(),
+            reasoning: true,
+            ..Model::default()
+        };
+        let params = google::build_params(&model, &adapted, &StreamOptions::default(), false).unwrap();
+        let (_, request) = google::to_wire(&params).unwrap();
+        assert!(request.pointer("/toolConfig/functionCallingConfig/mode").is_none());
+        assert_eq!(request["tools"][0]["functionDeclarations"][0]["name"], "read");
+    }
+
+    #[test]
+    fn antigravity_preserves_explicitly_required_strict_tool_schemas() {
+        let mut context = Context::default();
+        let mut required = crate::types::Tool::new("custom", "Custom strict tool", json!({
+            "type": "object",
+            "properties": {"value": {"type": "string"}},
+            "required": ["value"]
+        }));
+        required.constrained_sampling = Some(json!({"type": "json_schema", "strict": "require"}));
+        context.tools.push(required);
+
+        let adapted = antigravity_request_context(&context);
+        assert_eq!(
+            adapted.tools[0].constrained_sampling,
+            Some(json!({"type": "json_schema", "strict": "require"}))
+        );
     }
 
     #[test]
