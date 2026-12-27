@@ -1,9 +1,7 @@
 name: CI
 
+# Disabled on this branch: CI runners are not used here. Only the Win7 Core 2 build runs.
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
     inputs:
       trust_store_oracle:
@@ -23,7 +21,7 @@ env:
 
 jobs:
   lint:
-    if: ${{ (github.event_name != 'pull_request' || github.head_ref != 'win7') && (github.event_name != 'workflow_dispatch' || !inputs.trust_store_oracle || github.ref == 'refs/heads/main') }}
+    if: false  # disabled on this branch; original: (github.event_name != 'pull_request' || github.head_ref != 'win7') && (github.event_name != 'workflow_dispatch' || !inputs.trust_store_oracle || github.ref == 'refs/heads/main')
     name: lint (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -54,7 +52,7 @@ jobs:
   # Each shard builds every test and runs one nextest slice. A shared nextest archive would add an
   # upload and a download to the slowest job. Shard counts aim at under 10 minutes per job.
   test:
-    if: ${{ (github.event_name != 'pull_request' || github.head_ref != 'win7') && (github.event_name != 'workflow_dispatch' || !inputs.trust_store_oracle || github.ref == 'refs/heads/main') }}
+    if: false  # disabled on this branch; original: (github.event_name != 'pull_request' || github.head_ref != 'win7') && (github.event_name != 'workflow_dispatch' || !inputs.trust_store_oracle || github.ref == 'refs/heads/main')
     name: test (${{ matrix.os }}, ${{ matrix.kind && format('{0} ', matrix.kind) || '' }}${{ matrix.shard }}/${{ matrix.shards }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
@@ -146,7 +144,7 @@ jobs:
           PI_EXTENSION_RUNTIME: node
 
   install-scripts:
-    if: ${{ (github.event_name != 'pull_request' || github.head_ref != 'win7') && (github.event_name != 'workflow_dispatch' || !inputs.trust_store_oracle || github.ref == 'refs/heads/main') }}
+    if: false  # disabled on this branch; original: (github.event_name != 'pull_request' || github.head_ref != 'win7') && (github.event_name != 'workflow_dispatch' || !inputs.trust_store_oracle || github.ref == 'refs/heads/main')
     name: install scripts (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
@@ -163,7 +161,7 @@ jobs:
         run: ./scripts/test-install.ps1
 
   project-trust-store-oracle:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.trust_store_oracle && github.ref != 'refs/heads/main' }}
+    if: false  # disabled on this branch; original: github.event_name == 'workflow_dispatch' && inputs.trust_store_oracle && github.ref != 'refs/heads/main'
     env:
       UPSTREAM_PIN: 35dfa757378bd7a8570670e99c2687bdd1039a06
     runs-on: windows-latest

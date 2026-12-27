@@ -17,7 +17,8 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/win7'
+    # Manual one-off build allowed on this branch; push builds remain win7-only.
+    if: github.ref == 'refs/heads/win7' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/arena/dfafff12-pi-rust')
     name: Build x86_64 Windows 7 MSVC
     runs-on: windows-2022
     timeout-minutes: 90
