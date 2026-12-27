@@ -1090,11 +1090,13 @@ mod google_search_tests {
         };
         assert!(transient_search_error(&transient));
 
+        // Build the nested error text separately so no escaped quotes appear inside json!.
+        let inner = json!({"error": {"status": "RESOURCE_EXHAUSTED"}}).to_string();
         let wrapped = json!({
             "error": {
                 "code": 429,
                 "status": "Too Many Requests",
-                "message": "{\\"error\\":{\\"status\\":\\"RESOURCE_EXHAUSTED\\"}}"
+                "message": inner
             }
         });
         assert!(!json_search_failure(&wrapped).unwrap().transient);
