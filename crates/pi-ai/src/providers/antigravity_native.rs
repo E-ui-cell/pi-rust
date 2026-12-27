@@ -202,6 +202,7 @@ impl ApiProvider for AntigravityNative {
             Err(error) => return error_stream(model, StopReason::Error, error),
         };
         remove_implicit_max_output_tokens(&mut params, options.max_tokens.is_some());
+        remove_disabled_thinking_config(&mut params, options.reasoning);
 
         let endpoint = antigravity_endpoint(model, &options);
         let prepare = {
@@ -243,7 +244,9 @@ impl ApiProvider for AntigravityNative {
                     "userAgent": "antigravity",
                     "requestType": "agent"
                 });
-                let url = format!("{endpoint}:streamGenerateContent?alt=sse");
+                // Agy's streaming path posts to generateContent with alt=sse; the
+                // `streamGenerateContent` RPC name is not used by the Agy client.
+                let url = format!("{endpoint}:generateContent?alt=sse");
                 Ok(HttpRequest {
                     url,
                     headers: antigravity_headers(
@@ -259,6 +262,18 @@ impl ApiProvider for AntigravityNative {
         };
 
         google::spawn_antigravity_stream(model, options, "Antigravity", prepare)
+    }
+}
+
+/// Agy sends `thinkingConfig` only when a thinking level is requested. The shared Gemini
+/// builder emits `thinkingBudget: 0` (or a disabled level) for reasoning models when thinking
+/// is off; Code Assist rejects budget 0 on thinking-only models, so omit the field entirely.
+fn remove_disabled_thinking_config(params: &mut Value, reasoning: Option<crate::types::ThinkingLevel>) {
+    if reasoning.filter(|level| *level != crate::types::ThinkingLevel::Off).is_some() {
+        return;
+    }
+    if let Some(config) = params.get_mut("config").and_then(Value::as_object_mut) {
+        config.remove("thinkingConfig");
     }
 }
 
@@ -923,7 +938,7 @@ mod stream_tests {
         assert_eq!(load.body["metadata"]["ideType"], "ANTIGRAVITY");
 
         let generation = server.request().await;
-        assert_eq!(generation.path, "/v1internal:streamGenerateContent?alt=sse");
+        assert_eq!(generation.path, "/v1internal:generateContent?alt=sse");
         assert_eq!(generation.headers["accept"], "text/event-stream");
         assert!(
             generation.headers["user-agent"].contains("arch=amd64")

@@ -187,7 +187,7 @@ where
     spawn_google_inner(model, options, label, prepare, false, false)
 }
 
-/// Antigravity Code Assist streams wrapped Gemini responses from `streamGenerateContent`.
+/// Antigravity Code Assist streams wrapped Gemini responses from `generateContent?alt=sse`.
 pub(crate) fn spawn_antigravity_stream<P>(
     model: &Model,
     options: StreamOptions,

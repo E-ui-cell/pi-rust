@@ -219,6 +219,16 @@ fn decode_catalog(value: &Value) -> Result<Vec<ListedModel>, String> {
     Err("Antigravity returned no selectable models in models/modelInfos/availableModels".into())
 }
 
+/// Agy's own client hides internal helper models (Tab completion, autocomplete and similar
+/// `model_`/`chat_`/`tab_` ids) from the model picker. Sending them chat turns fails at the
+/// API, so they are kept out of the selectable chat catalogue. Classifier models are not
+/// generation models either.
+fn is_chat_selectable(listed: &ListedModel) -> bool {
+    let id = listed.id.to_ascii_lowercase();
+    let internal = ["model_", "chat_", "tab_"].iter().any(|prefix| id.starts_with(prefix));
+    !internal && listed.model_type.as_deref() != Some("classifier")
+}
+
 fn model_from_listing(listed: &ListedModel, catalog: &[Model], endpoint: &str) -> Option<Model> {
     let template = catalog
         .iter()
@@ -320,8 +330,11 @@ pub(crate) async fn personalize_antigravity_native_catalog(
     remember_search_model_ids(&endpoint, token, project_override.as_deref(), web_search_model_ids(&available));
 
     let listed = decode_catalog(&available)?;
-    let models: Vec<Model> =
-        listed.iter().filter_map(|listed| model_from_listing(listed, &catalog, &endpoint)).collect();
+    let models: Vec<Model> = listed
+        .iter()
+        .filter(|listed| is_chat_selectable(listed))
+        .filter_map(|listed| model_from_listing(listed, &catalog, &endpoint))
+        .collect();
     if models.is_empty() {
         return Ok(Personalized::Models(catalog));
     }
@@ -475,5 +488,21 @@ mod tests {
             models.iter().map(|model| model.id.as_str()).collect::<Vec<_>>(),
             ["gemini-3.5-flash-lite", "helper-preview", "tab_flash_lite_preview"]
         );
+    }
+
+    #[test]
+    fn chat_picker_hides_internal_tab_and_helper_models() {
+        let catalogue = json!({
+            "models": [
+                {"id": "gemini-3.5-flash-lite", "displayName": "Gemini 3.5 Flash Lite"},
+                {"id": "tab_flash_lite_preview", "displayName": "Tab Flash Lite Preview"},
+                {"id": "model_helper_x", "displayName": "Helper"},
+                {"id": "chat_summarizer", "displayName": "Summarizer"}
+            ]
+        });
+        let listed = decode_catalog(&catalogue).unwrap();
+        let selectable: Vec<&str> =
+            listed.iter().filter(|model| is_chat_selectable(model)).map(|model| model.id.as_str()).collect();
+        assert_eq!(selectable, ["gemini-3.5-flash-lite"]);
     }
 }

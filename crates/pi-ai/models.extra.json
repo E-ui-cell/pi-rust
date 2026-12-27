@@ -1591,45 +1591,5 @@
     },
     "contextWindow": 1048576,
     "maxTokens": 65536
-  },
-  {
-    "id": "tab_flash_lite_preview",
-    "name": "Tab Flash Lite Preview",
-    "api": "google-generative-ai",
-    "provider": "google-antigravity-native",
-    "baseUrl": "https://daily-cloudcode-pa.googleapis.com/v1internal",
-    "type": "chat",
-    "reasoning": false,
-    "input": [
-      "text"
-    ],
-    "cost": {
-      "input": 0,
-      "output": 0,
-      "cacheRead": 0,
-      "cacheWrite": 0
-    },
-    "contextWindow": 1048576,
-    "maxTokens": 4096
-  },
-  {
-    "id": "tab_jump_flash_lite_preview",
-    "name": "Tab Jump Flash Lite Preview",
-    "api": "google-generative-ai",
-    "provider": "google-antigravity-native",
-    "baseUrl": "https://daily-cloudcode-pa.googleapis.com/v1internal",
-    "type": "chat",
-    "reasoning": false,
-    "input": [
-      "text"
-    ],
-    "cost": {
-      "input": 0,
-      "output": 0,
-      "cacheRead": 0,
-      "cacheWrite": 0
-    },
-    "contextWindow": 1048576,
-    "maxTokens": 4096
   }
 ]
