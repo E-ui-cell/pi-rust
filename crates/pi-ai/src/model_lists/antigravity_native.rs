@@ -519,9 +519,9 @@ mod tests {
 
         assert_eq!(
             models.iter().map(|model| model.id.as_str()).collect::<Vec<_>>(),
-            ["gemini-3.5-flash-lite", "gemini-3.1-flash-image", "new-antigravity-chat"]
+            ["gemini-3.1-flash-image", "gemini-3.5-flash-lite", "new-antigravity-chat"]
         );
-        let flash = &models[0];
+        let flash = models.iter().find(|model| model.id == "gemini-3.5-flash-lite").unwrap();
         assert_eq!(flash.api, "google-generative-ai");
         assert_eq!(flash.provider, PROVIDER);
         assert_eq!(flash.base_url, format!("{}/v1internal", server.base_url));
@@ -530,7 +530,7 @@ mod tests {
         assert_eq!(flash.thinking_level_map.as_ref().unwrap()["low"].as_deref(), Some("low"));
         assert_eq!(flash.thinking_level_map.as_ref().unwrap()["xhigh"].as_deref(), Some("extra_high"));
 
-        let image = &models[1];
+        let image = models.iter().find(|model| model.id == "gemini-3.1-flash-image").unwrap();
         assert_eq!(image.model_type.as_deref(), Some("image"));
         assert_eq!(image.output.as_deref(), Some(&["image".to_string(), "text".to_string()][..]));
 
