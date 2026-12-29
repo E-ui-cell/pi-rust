@@ -224,6 +224,7 @@ impl ApiProvider for AntigravityNative {
                     })?;
                 let params = apply_payload_hook(params, options.on_payload.as_ref(), &model).await;
                 let (model_id, mut request) = google::to_wire(&params)?;
+                normalize_antigravity_tool_schemas(&mut request);
 
                 // Gemma removes Gemini Developer API safetySettings for Antigravity requests.
                 // Do not send the public Gemini API's safetySettings field to Code Assist.
@@ -324,6 +325,155 @@ fn remove_implicit_max_output_tokens(params: &mut Value, explicit: bool) {
     }
     if let Some(config) = params.get_mut("config").and_then(Value::as_object_mut) {
         config.remove("maxOutputTokens");
+    }
+}
+
+/// Antigravity Code Assist uses FunctionDeclaration.parameters (Schema).
+/// The shared public Gemini converter emits parametersJsonSchema, so translate
+/// that field and normalize the schema to the subset accepted by Code Assist.
+fn normalize_antigravity_tool_schemas(request: &mut Value) {
+    let Some(groups) = request.get_mut("tools").and_then(Value::as_array_mut) else {
+        return;
+    };
+    for group in groups {
+        let Some(declarations) = group.get_mut("functionDeclarations").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        for declaration in declarations {
+            let Some(declaration) = declaration.as_object_mut() else {
+                continue;
+            };
+            if let Some(schema) = declaration.remove("parametersJsonSchema")
+                && !declaration.contains_key("parameters")
+            {
+                declaration.insert("parameters".into(), clean_antigravity_schema(&schema));
+            }
+        }
+    }
+}
+
+fn clean_antigravity_schema(value: &Value) -> Value {
+    let Some(schema) = value.as_object() else {
+        return value.clone();
+    };
+
+    let mut cleaned = Map::new();
+    let mut union_types = Vec::new();
+    let mut has_type_union = false;
+    let mut allows_null = false;
+
+    for (key, value) in schema {
+        if key.to_ascii_lowercase().starts_with("x-") {
+            continue;
+        }
+        match key.as_str() {
+            "type" if value.is_array() => {
+                has_type_union = true;
+                for value in value.as_array().into_iter().flatten() {
+                    let Some(type_name) = value.as_str().filter(|name| !name.is_empty()) else {
+                        continue;
+                    };
+                    if type_name.eq_ignore_ascii_case("null") {
+                        allows_null = true;
+                    } else {
+                        union_types.push(type_name.to_string());
+                    }
+                }
+            }
+            "properties" | "$defs" | "definitions" | "patternProperties" | "dependentSchemas" => {
+                cleaned.insert(key.clone(), clean_antigravity_schema_map(value));
+            }
+            "items"
+            | "additionalProperties"
+            | "not"
+            | "if"
+            | "then"
+            | "else"
+            | "contains"
+            | "propertyNames"
+            | "unevaluatedProperties"
+            | "unevaluatedItems"
+            | "contentSchema"
+            | "dependencies" => {
+                cleaned.insert(key.clone(), clean_antigravity_schema_value(value));
+            }
+            "allOf" | "anyOf" | "oneOf" | "prefixItems" => {
+                cleaned.insert(key.clone(), clean_antigravity_schema_array(value));
+            }
+            _ => {
+                cleaned.insert(key.clone(), value.clone());
+            }
+        }
+    }
+
+    if has_type_union {
+        union_types.sort();
+        union_types.dedup();
+        match union_types.len() {
+            0 => {}
+            1 => {
+                cleaned.insert("type".into(), json!(union_types[0]));
+            }
+            _ if !cleaned.contains_key("anyOf") => {
+                cleaned.insert(
+                    "anyOf".into(),
+                    Value::Array(union_types.iter().map(|type_name| json!({"type": type_name})).collect()),
+                );
+            }
+            _ => {}
+        }
+        if allows_null {
+            cleaned.insert("nullable".into(), json!(true));
+        }
+    }
+
+    Value::Object(cleaned)
+}
+
+fn clean_antigravity_schema_map(value: &Value) -> Value {
+    let Some(mapping) = value.as_object() else {
+        return value.clone();
+    };
+    Value::Object(
+        mapping
+            .iter()
+            .map(|(name, schema)| {
+                let schema = if schema.is_object() {
+                    clean_antigravity_schema(schema)
+                } else {
+                    schema.clone()
+                };
+                (name.clone(), schema)
+            })
+            .collect(),
+    )
+}
+
+fn clean_antigravity_schema_array(value: &Value) -> Value {
+    let Some(items) = value.as_array() else {
+        return clean_antigravity_schema_value(value);
+    };
+    Value::Array(
+        items
+            .iter()
+            .map(|schema| {
+                if schema.is_object() {
+                    clean_antigravity_schema(schema)
+                } else {
+                    schema.clone()
+                }
+            })
+            .collect(),
+    )
+}
+
+fn clean_antigravity_schema_value(value: &Value) -> Value {
+    if value.is_object() {
+        clean_antigravity_schema(value)
+    } else if value.is_array() {
+        clean_antigravity_schema_array(value)
+    } else {
+        value.clone()
     }
 }
 
@@ -807,6 +957,38 @@ fn format_search_request_failure(model: &str, error: &ProviderRequestError) -> S
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn antigravity_uses_code_assist_function_parameter_schema() {
+        let mut request = json!({
+            "tools": [{
+                "functionDeclarations": [{
+                    "name": "lookup",
+                    "parametersJsonSchema": {
+                        "type": "object",
+                        "x-mcp-header": true,
+                        "properties": {
+                            "query": {
+                                "type": ["string", "null"],
+                                "x-internal": "remove"
+                            }
+                        },
+                        "required": ["query"]
+                    }
+                }]
+            }]
+        });
+
+        normalize_antigravity_tool_schemas(&mut request);
+
+        let declaration = &request["tools"][0]["functionDeclarations"][0];
+        assert!(declaration.get("parametersJsonSchema").is_none());
+        assert_eq!(declaration["parameters"]["type"], "object");
+        assert_eq!(declaration["parameters"]["properties"]["query"]["type"], "string");
+        assert_eq!(declaration["parameters"]["properties"]["query"]["nullable"], true);
+        assert!(declaration["parameters"].get("x-mcp-header").is_none());
+        assert!(declaration["parameters"]["properties"]["query"].get("x-internal").is_none());
+    }
 
     #[test]
     fn user_agent_matches_gemma_and_go_arch_names() {
