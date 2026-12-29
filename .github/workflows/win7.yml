@@ -4,6 +4,8 @@ name: Windows 7 Core 2 Duo build
 # Tests below cover local console, shell, and Antigravity request handling.
 
 on:
+  push:
+    branches: [build/win7-core2-20261230]
   workflow_dispatch:
 
 permissions:
@@ -15,7 +17,7 @@ concurrency:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/win7'
+    if: github.ref == 'refs/heads/build/win7-core2-20261230'
     name: Build x86_64 Windows 7 MSVC
     runs-on: windows-2022
     timeout-minutes: 90
