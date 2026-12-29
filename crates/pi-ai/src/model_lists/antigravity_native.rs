@@ -245,54 +245,6 @@ fn clearly_internal_model(id: &str, name: Option<&str>) -> bool {
     .any(|marker| label.contains(marker))
 }
 
-fn string_field(object: &serde_json::Map<String, Value>, keys: &[&str]) -> Option<String> {
-    keys.iter().find_map(|key| {
-        object.get(*key).and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty()).map(str::to_string)
-    })
-}
-
-fn u64_field(object: &serde_json::Map<String, Value>, keys: &[&str]) -> Option<u64> {
-    keys.iter().find_map(|key| {
-        object.get(*key).and_then(|value| {
-            value.as_u64().or_else(|| value.as_i64().filter(|number| *number >= 0).map(|number| number as u64))
-        })
-    })
-}
-
-fn string_array(value: Option<&Value>) -> Option<Vec<String>> {
-    let values = value?.as_array()?;
-    let strings: Vec<String> = values
-        .iter()
-        .filter_map(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_string)
-        .collect();
-    (!strings.is_empty()).then_some(strings)
-}
-
-fn effort_values(object: &serde_json::Map<String, Value>) -> Vec<String> {
-    for key in ["supportedReasoningEfforts", "supportedReasoningLevels", "supportedThinkingLevels", "reasoningEfforts"]
-    {
-        let Some(values) = object.get(key).and_then(Value::as_array) else { continue };
-        let result = values
-            .iter()
-            .filter_map(|value| {
-                if let Some(level) = value.as_str() {
-                    let level = level.trim();
-                    return (!level.is_empty()).then(|| level.to_string());
-                }
-                let detail = value.as_object()?;
-                string_field(detail, &["reasoningEffort", "effort", "level", "value"])
-            })
-            .collect::<Vec<_>>();
-        if !result.is_empty() {
-            return result;
-        }
-    }
-    Vec::new()
-}
-
 fn listed_model(value: &Value, map_key: Option<&str>) -> Option<ListedModel> {
     if let Some(text) = value.as_str() {
         let id = map_key.and_then(canonical_model_id).or_else(|| canonical_model_id(text))?;
