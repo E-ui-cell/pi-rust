@@ -1,16 +1,9 @@
 name: Release
 
-# Releases run after CI passes on main: conventional commits since the last tag decide
+# Manual-only release workflow. Automatic CI and tag triggers are disabled.
+# Conventional commits since the last tag decide
 # the next semantic version. Pushing a `v*` tag releases that exact version.
 on:
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
-    branches: [main]
-  push:
-    tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
-  pull_request:
-    paths: [".github/workflows/release.yml", "xtask/**", "Cargo.toml", "Cargo.lock"]
   workflow_dispatch:
     inputs:
       bump:
