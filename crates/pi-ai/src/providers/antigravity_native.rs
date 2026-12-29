@@ -1278,7 +1278,7 @@ mod google_search_tests {
             "error": {
                 "code": 429,
                 "status": "Too Many Requests",
-                "message": "{\\"error\\":{\\"status\\":\\"RESOURCE_EXHAUSTED\\"}}"
+                "message": r#"{"error":{"status":"RESOURCE_EXHAUSTED"}}"#
             }
         });
         assert!(!json_search_failure(&wrapped).unwrap().transient);
