@@ -9,7 +9,7 @@ use std::hash::{Hash, Hasher};
 use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::auth::oauth::{current_external_access_token, external_auth_method, random_uuid};
 use crate::providers::common::{HttpRequest, header_map};
