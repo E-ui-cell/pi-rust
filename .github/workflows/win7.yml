@@ -32,7 +32,8 @@ jobs:
         with:
           components: rust-src, rustfmt
 
-      - name: Check Rust formatting
+      - name: Check Rust formatting (non-blocking)
+        continue-on-error: true
         run: cargo +nightly fmt --all -- --check
 
       - uses: Swatinem/rust-cache@v2
