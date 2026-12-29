@@ -119,7 +119,11 @@ pub(crate) fn remember_search_model_ids(
 
 /// Parse the account capability field while preserving absent, null, and explicitly empty values.
 pub(crate) fn web_search_model_ids(catalog: &Value) -> Option<Vec<String>> {
-    let field = catalog.get("webSearchModelIds")?;
+    let field = catalog.get("webSearchModelIds").or_else(|| {
+        ["response", "data", "result"]
+            .iter()
+            .find_map(|key| catalog.get(*key).and_then(|value| value.get("webSearchModelIds")))
+    })?;
     if field.is_null() {
         return None;
     }
@@ -248,7 +252,7 @@ impl ApiProvider for AntigravityNative {
                     url,
                     headers: antigravity_headers(
                         &token,
-                        "application/json; charset=utf-8",
+                        "application/json",
                         "text/event-stream",
                         &model,
                         &options,
@@ -301,7 +305,7 @@ pub(crate) fn project_hint_for_auth_method(
     auth_method: Option<&str>,
     project: Option<String>,
 ) -> Option<String> {
-    if auth_method.is_some_and(|method| method.trim().eq_ignore_ascii_case("consumer")) {
+    if auth_method.is_none_or(|method| method.trim().eq_ignore_ascii_case("consumer")) {
         None
     } else {
         project
@@ -877,7 +881,7 @@ mod stream_tests {
         });
         let mut server = MockServer::sequence(vec![
             MockResponse::json(&json!({"cloudaicompanionProject": "consumer-project"})),
-            MockResponse::Sse(vec![frame(None, &wrapped)]),
+            MockResponse::Sse(vec![frame(None, &wrapped), "data: [DONE]\n\n".into()]),
         ])
         .await;
         let model = Model {
@@ -925,6 +929,7 @@ mod stream_tests {
         let generation = server.request().await;
         assert_eq!(generation.path, "/v1internal:streamGenerateContent?alt=sse");
         assert_eq!(generation.headers["accept"], "text/event-stream");
+        assert_eq!(generation.headers["content-type"], "application/json");
         assert!(
             generation.headers["user-agent"].contains("arch=amd64")
                 || generation.headers["user-agent"].contains("arch=arm64")
@@ -1055,7 +1060,19 @@ mod google_search_tests {
         );
         assert_eq!(
             project_hint_for_auth_method(None, Some("configured-project".into())),
-            Some("configured-project".into())
+            None
+        );
+    }
+
+    #[test]
+    fn nested_model_catalog_exposes_search_capabilities() {
+        assert_eq!(
+            web_search_model_ids(&json!({
+                "response": {
+                    "webSearchModelIds": ["models/gemini-3.1-flash-lite"]
+                }
+            })),
+            Some(vec!["gemini-3.1-flash-lite".into()])
         );
     }
 

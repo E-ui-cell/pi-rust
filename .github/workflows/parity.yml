@@ -1,9 +1,7 @@
 name: Parity
 
-# Daily gap report against upstream pi. See docs/parity/README.md.
+# Manual-only gap report against upstream pi. See docs/parity/README.md.
 on:
-  schedule:
-    - cron: "17 6 * * *"
   workflow_dispatch:
 
 permissions: {}

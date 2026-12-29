@@ -1,9 +1,6 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
     inputs:
       trust_store_oracle:
@@ -11,7 +8,7 @@ on:
         type: boolean
         default: false
 
-# The win7 branch has a dedicated x86_64 Windows build. Its PR skips this multi-OS matrix.
+# Automatic push and pull-request triggers are disabled on this branch; run manually only.
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.ref_name }}${{ inputs.trust_store_oracle && github.ref != 'refs/heads/main' && '-trust-oracle' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}

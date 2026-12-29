@@ -1,17 +1,11 @@
 name: Model catalog
 
-# Publishes the model catalog that pi-rust.com serves at /api/models/providers/<id>, in place of
+# Manual-only publisher for the model catalog that pi-rust.com serves at /api/models/providers/<id>, in place of
 # upstream's pi.dev. The catalog comes from upstream's generator at the upstream commit of the
 # latest pi-rust release, so it only needs code that release has ported. Revisions go to the
 # `model-catalog` branch as a single commit, so the branch adds no history to clones.
 # See docs/model-catalog.md.
 on:
-  schedule:
-    - cron: "23 */6 * * *"
-  # A release made with GITHUB_TOKEN does not fire `release` events, so follow the workflow.
-  workflow_run:
-    workflows: [Release]
-    types: [completed]
   workflow_dispatch:
 
 permissions: {}

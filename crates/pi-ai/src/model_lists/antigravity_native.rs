@@ -163,24 +163,159 @@ fn normalize_model_id(value: &str) -> Option<String> {
     Some(id.to_string())
 }
 
+fn internal_model_id(id: &str) -> bool {
+    let id = id.to_ascii_lowercase();
+    id.starts_with("model_") || id.starts_with("chat_") || id.starts_with("tab_")
+}
+
+/// Map the base IDs and display labels used by Code Assist to executable model IDs.
+/// These aliases follow the canonicalization rules used by pi-go and Agy Open Astra.
+fn canonical_model_id(value: &str) -> Option<String> {
+    if let Some(id) = normalize_model_id(value) {
+        let lower = id.to_ascii_lowercase();
+        if internal_model_id(&lower) {
+            return None;
+        }
+        let canonical = match lower.as_str() {
+            "gemini-3.8-flash" | "gemini-3.8-flash-tiered" => "gemini-3.8-flash-medium",
+            "gemini-3.7-flash" | "gemini-3.7-flash-tiered" => "gemini-3.7-flash-medium",
+            "gemini-3.6-flash" | "gemini-3.6-flash-tiered" => "gemini-3.6-flash-medium",
+            "gemini-3.1-pro" => "gemini-3.1-pro-high",
+            "claude-opus-5-5" => "claude-opus-5-5-medium",
+            "claude-sonnet-5-5" => "claude-sonnet-5-5-medium",
+            "claude-opus-4-6" => "claude-opus-4-6-thinking",
+            "gpt-oss-120b" => "gpt-oss-120b-medium",
+            _ => return Some(id),
+        };
+        return Some(canonical.to_string());
+    }
+
+    let name = value.trim().to_ascii_lowercase().replace('–', "-").replace('—', "-");
+    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let canonical = match name.as_str() {
+        "gemini 3.8 flash (high)" | "gemini 3.8 flash high" | "gemini 3.8 flash" => "gemini-3.8-flash-high",
+        "gemini 3.8 flash (medium)" | "gemini 3.8 flash medium" | "gemini 3.8 flash fast" => "gemini-3.8-flash-medium",
+        "gemini 3.8 flash (low)" | "gemini 3.8 flash low" => "gemini-3.8-flash-low",
+        "gemini 3.7 flash (high)" | "gemini 3.7 flash high" => "gemini-3.7-flash-high",
+        "gemini 3.7 flash (medium)" | "gemini 3.7 flash medium" | "gemini 3.7 flash fast" | "gemini 3.7 flash" => {
+            "gemini-3.7-flash-medium"
+        }
+        "gemini 3.7 flash (low)" | "gemini 3.7 flash low" => "gemini-3.7-flash-low",
+        "gemini 3.6 flash (high)" | "gemini 3.6 flash high" => "gemini-3.6-flash-high",
+        "gemini 3.6 flash (medium)" | "gemini 3.6 flash medium" | "gemini 3.6 flash fast" | "gemini 3.6 flash" => {
+            "gemini-3.6-flash-medium"
+        }
+        "gemini 3.6 flash (low)" | "gemini 3.6 flash low" => "gemini-3.6-flash-low",
+        "gemini 3.1 pro (high)" | "gemini 3.1 pro high" | "gemini 3.1 pro" => "gemini-3.1-pro-high",
+        "gemini 3.1 pro (low)" | "gemini 3.1 pro low" => "gemini-3.1-pro-low",
+        "claude opus 5.5 (low)" | "claude opus 5.5 thinking low" => "claude-opus-5-5-low",
+        "claude opus 5.5 (medium)" | "claude opus 5.5 thinking medium" | "claude opus 5.5 (thinking)" => {
+            "claude-opus-5-5-medium"
+        }
+        "claude opus 5.5 (high)" | "claude opus 5.5 thinking high" => "claude-opus-5-5-high",
+        "claude sonnet 5.5 (low)" | "claude sonnet 5.5 thinking low" => "claude-sonnet-5-5-low",
+        "claude sonnet 5.5 (medium)" | "claude sonnet 5.5 thinking medium" | "claude sonnet 5.5 (thinking)" => {
+            "claude-sonnet-5-5-medium"
+        }
+        "claude sonnet 5.5 (high)" | "claude sonnet 5.5 thinking high" => "claude-sonnet-5-5-high",
+        "claude sonnet 4.6 (thinking)" | "claude sonnet 4.6" => "claude-sonnet-4-6",
+        "claude opus 4.6 (thinking)" | "claude opus 4.6" => "claude-opus-4-6-thinking",
+        "gpt-oss 120b (medium)" | "gpt-oss 120b" => "gpt-oss-120b-medium",
+        _ => return None,
+    };
+    Some(canonical.to_string())
+}
+
+fn clearly_internal_model(id: &str, name: Option<&str>) -> bool {
+    if internal_model_id(id) {
+        return true;
+    }
+    let label = name.unwrap_or_default().to_ascii_lowercase();
+    [
+        "internal",
+        "helper",
+        "embedding",
+        "tab completion",
+        "autocomplete",
+        "chat helper",
+        "router",
+        "summarizer",
+    ]
+    .iter()
+    .any(|marker| label.contains(marker))
+}
+
+fn string_field(object: &serde_json::Map<String, Value>, keys: &[&str]) -> Option<String> {
+    keys.iter().find_map(|key| {
+        object.get(*key).and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty()).map(str::to_string)
+    })
+}
+
+fn u64_field(object: &serde_json::Map<String, Value>, keys: &[&str]) -> Option<u64> {
+    keys.iter().find_map(|key| {
+        object.get(*key).and_then(|value| {
+            value.as_u64().or_else(|| value.as_i64().filter(|number| *number >= 0).map(|number| number as u64))
+        })
+    })
+}
+
+fn string_array(value: Option<&Value>) -> Option<Vec<String>> {
+    let values = value?.as_array()?;
+    let strings: Vec<String> = values
+        .iter()
+        .filter_map(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string)
+        .collect();
+    (!strings.is_empty()).then_some(strings)
+}
+
+fn effort_values(object: &serde_json::Map<String, Value>) -> Vec<String> {
+    for key in ["supportedReasoningEfforts", "supportedReasoningLevels", "supportedThinkingLevels", "reasoningEfforts"]
+    {
+        let Some(values) = object.get(key).and_then(Value::as_array) else { continue };
+        let result = values
+            .iter()
+            .filter_map(|value| {
+                if let Some(level) = value.as_str() {
+                    let level = level.trim();
+                    return (!level.is_empty()).then(|| level.to_string());
+                }
+                let detail = value.as_object()?;
+                string_field(detail, &["reasoningEffort", "effort", "level", "value"])
+            })
+            .collect::<Vec<_>>();
+        if !result.is_empty() {
+            return result;
+        }
+    }
+    Vec::new()
+}
+
 fn listed_model(value: &Value, map_key: Option<&str>) -> Option<ListedModel> {
     if let Some(text) = value.as_str() {
-        let id = map_key.and_then(normalize_model_id).or_else(|| normalize_model_id(text))?;
+        let id = map_key.and_then(canonical_model_id).or_else(|| canonical_model_id(text))?;
         return Some(ListedModel { name: None, id, ..ListedModel::default() });
     }
     let object = value.as_object()?;
-    let raw_id = map_key.map(str::to_string).or_else(|| {
-        string_field(object, &["catalogId", "catalogID", "modelId", "modelID", "id", "slug", "model", "name"])
-    })?;
-    let id = normalize_model_id(&raw_id)?;
-    let name =
-        string_field(object, &["displayName", "display_name", "label", "title", "name"]).filter(|value| value != &id);
+    let raw_name = string_field(object, &["displayName", "display_name", "label", "title", "name"]);
+    let id = ["catalogId", "catalogID", "modelId", "modelID", "id", "slug", "model", "name"]
+        .iter()
+        .filter_map(|key| object.get(*key).and_then(Value::as_str))
+        .find_map(canonical_model_id)
+        .or_else(|| map_key.and_then(canonical_model_id))
+        .or_else(|| raw_name.as_deref().and_then(canonical_model_id))?;
+    if clearly_internal_model(&id, raw_name.as_deref()) {
+        return None;
+    }
+    let name = raw_name.filter(|value| canonical_model_id(value).as_deref() != Some(id.as_str()));
     let model_type = string_field(object, &["type", "modelType", "model_type"]);
     let input = string_array(object.get("input").or_else(|| object.get("inputModalities")));
     let output = string_array(object.get("output").or_else(|| object.get("outputModalities")));
     let context_window =
-        u64_field(object, &["contextWindow", "context_window", "inputTokenLimit", "contextWindowTokens"]);
-    let max_tokens = u64_field(object, &["maxTokens", "max_tokens", "outputTokenLimit"]);
+        u64_field(object, &["contextWindow", "context_window", "inputTokenLimit", "contextWindowTokens", "maxInputTokens"]);
+    let max_tokens = u64_field(object, &["maxTokens", "max_tokens", "outputTokenLimit", "maxOutputTokens"]);
     let reasoning = object.get("reasoning").and_then(Value::as_bool);
     Some(ListedModel {
         id,
@@ -195,28 +330,67 @@ fn listed_model(value: &Value, map_key: Option<&str>) -> Option<ListedModel> {
     })
 }
 
-fn decode_catalog(value: &Value) -> Result<Vec<ListedModel>, String> {
-    let envelope = value.as_object().ok_or_else(|| "Antigravity model catalogue is not an object".to_string())?;
-    for key in ["models", "modelInfos", "availableModels", "availableModelInfos"] {
-        let Some(payload) = envelope.get(key) else { continue };
-        let mut result = Vec::new();
-        match payload {
-            Value::Array(items) => {
-                result.extend(items.iter().filter_map(|item| listed_model(item, None)));
+fn select_catalog_payloads(envelope: &Value) -> Vec<&Value> {
+    const KEYS: [&str; 4] = ["models", "modelInfos", "availableModels", "availableModelInfos"];
+    let Some(object) = envelope.as_object() else {
+        return if envelope.is_array() { vec![envelope] } else { Vec::new() };
+    };
+    KEYS.iter().filter_map(|key| object.get(*key)).collect()
+}
+
+fn catalog_payloads(value: &Value) -> Vec<&Value> {
+    let top_level = select_catalog_payloads(value);
+    if !top_level.is_empty() {
+        return top_level;
+    }
+    for key in ["response", "data", "result"] {
+        if let Some(nested) = value.get(key) {
+            let nested_payloads = select_catalog_payloads(nested);
+            if !nested_payloads.is_empty() {
+                return nested_payloads;
             }
-            Value::Object(items) => {
-                result.extend(items.iter().filter_map(|(id, item)| listed_model(item, Some(id))));
-            }
-            _ => continue,
-        }
-        let mut seen = HashSet::new();
-        result.retain(|model| seen.insert(model.id.clone()));
-        result.sort_by_key(|model| model.id.to_ascii_lowercase());
-        if !result.is_empty() {
-            return Ok(result);
         }
     }
-    Err("Antigravity returned no selectable models in models/modelInfos/availableModels".into())
+    if value.is_array() || value.is_object() { vec![value] } else { Vec::new() }
+}
+
+fn decode_catalog(value: &Value) -> Result<Vec<ListedModel>, String> {
+    let payloads = catalog_payloads(value);
+    if payloads.is_empty() {
+        return Err("Antigravity model catalogue is not an object or array".to_string());
+    }
+
+    let mut result = Vec::new();
+    let mut seen = HashSet::new();
+    for payload in payloads {
+        match payload {
+            Value::Array(items) => {
+                for item in items {
+                    if let Some(model) = listed_model(item, None) {
+                        if seen.insert(model.id.clone()) {
+                            result.push(model);
+                        }
+                    }
+                }
+            }
+            Value::Object(items) => {
+                for (id, item) in items {
+                    if let Some(model) = listed_model(item, Some(id)) {
+                        if seen.insert(model.id.clone()) {
+                            result.push(model);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    result.sort_by_key(|model| model.id.to_ascii_lowercase());
+    if result.is_empty() {
+        return Err("Antigravity returned no selectable current models".into());
+    }
+    Ok(result)
 }
 
 fn model_from_listing(listed: &ListedModel, catalog: &[Model], endpoint: &str) -> Option<Model> {
@@ -441,7 +615,7 @@ mod tests {
     }
 
     #[test]
-    fn decodes_model_maps_and_preserves_explicit_tab_model_ids() {
+    fn decodes_model_maps_and_filters_internal_model_ids() {
         let catalogue = json!({
             "availableModels": {
                 "tab_flash_lite_preview": {"displayName": "Tab Flash Lite Preview"},
@@ -455,17 +629,40 @@ mod tests {
         let models = decode_catalog(&catalogue).unwrap();
         assert_eq!(
             models.iter().map(|model| model.id.as_str()).collect::<Vec<_>>(),
-            ["tab_flash_lite_preview", "gemini-4-hydrogen-high"]
+            ["gemini-4-hydrogen-high"]
         );
-        assert_eq!(models[1].reasoning_efforts, ["high", "extra-high"]);
-        assert_eq!(models[1].context_window, Some(2_097_152));
+        assert_eq!(models[0].reasoning_efforts, ["high", "extra-high"]);
+        assert_eq!(models[0].context_window, Some(2_097_152));
     }
 
     #[test]
-    fn preserves_all_account_advertised_model_ids_without_local_label_filters() {
+    fn decodes_nested_code_assist_placeholder_catalog_and_canonicalizes_ids() {
+        let catalogue = json!({
+            "response": {
+                "availableModels": {
+                    "MODEL_PLACEHOLDER_M319": {"displayName": "Gemini 3.8 Flash (Medium)"},
+                    "gemini-3.8-flash-medium": {"displayName": "Gemini 3.8 Flash (Medium)"},
+                    "MODEL_PLACEHOLDER_M299": {"displayName": "Gemini 3.7 Flash (Medium)"},
+                    "MODEL_PLACEHOLDER_M19": {"displayName": "Gemini 3.5 Flash Lite"},
+                    "MODEL_CHAT_20706": {"displayName": "Gemini 3 Flash"},
+                    "MODEL_OPENAI_GPT_OSS_120B_MEDIUM": {"displayName": "GPT-OSS 120B (Medium)"}
+                }
+            }
+        });
+        let models = decode_catalog(&catalogue).unwrap();
+        assert_eq!(
+            models.iter().map(|model| model.id.as_str()).collect::<Vec<_>>(),
+            ["gemini-3.7-flash-medium", "gemini-3.8-flash-medium", "gpt-oss-120b-medium"]
+        );
+    }
+
+    #[test]
+    fn preserves_distinct_executable_ids_but_filters_internal_labels() {
         let catalogue = json!({
             "models": [
                 {"id": "gemini-3.5-flash-lite", "displayName": "Gemini 3.5 Flash Lite"},
+                {"id": "gemini-3.1-flash-image", "displayName": "Gemini 3.1 Pro"},
+                {"id": "gemini-3.5-flash-lite-alt", "displayName": "Gemini 3.5 Flash Lite"},
                 {"id": "helper-preview", "displayName": "Chat Helper Preview"},
                 {"id": "tab_flash_lite_preview", "displayName": "Tab Flash Lite Preview"}
             ]
@@ -473,7 +670,23 @@ mod tests {
         let models = decode_catalog(&catalogue).unwrap();
         assert_eq!(
             models.iter().map(|model| model.id.as_str()).collect::<Vec<_>>(),
-            ["gemini-3.5-flash-lite", "helper-preview", "tab_flash_lite_preview"]
+            ["gemini-3.1-flash-image", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite-alt"]
         );
     }
+
+    #[test]
+    fn executable_id_wins_over_display_name_and_placeholder_model_field() {
+        let catalogue = json!({
+            "models": [{
+                "id": "gemini-3.1-flash-image",
+                "model": "MODEL_PLACEHOLDER_M1",
+                "displayName": "Gemini 3.1 Pro"
+            }]
+        });
+        let models = decode_catalog(&catalogue).unwrap();
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].id, "gemini-3.1-flash-image");
+        assert_eq!(models[0].name.as_deref(), Some("Gemini 3.1 Pro"));
+    }
+
 }

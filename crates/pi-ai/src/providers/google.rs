@@ -271,6 +271,9 @@ where
             if data.is_empty() {
                 continue;
             }
+            if data == "[DONE]" {
+                break;
+            }
             let chunk: Value = serde_json::from_str(data)
                 .map_err(|error| format!("exception parsing stream chunk {data}. {error}"))?;
             let chunk = if antigravity_envelope { normalize_antigravity_chunk(chunk) } else { chunk };
