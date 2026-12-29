@@ -349,6 +349,9 @@ fn catalog_payloads(value: &Value) -> Vec<&Value> {
             if !nested_payloads.is_empty() {
                 return nested_payloads;
             }
+            if nested.is_array() || nested.is_object() {
+                return vec![nested];
+            }
         }
     }
     if value.is_array() || value.is_object() { vec![value] } else { Vec::new() }
@@ -689,4 +692,19 @@ mod tests {
         assert_eq!(models[0].name.as_deref(), Some("Gemini 3.1 Pro"));
     }
 
+
+    #[test]
+    fn decodes_bare_model_map_inside_data_envelope() {
+        let catalogue = json!({
+            "data": {
+                "gemini-3.8-flash-tiered": {"displayName": "Gemini 3.8 Flash (Medium)"},
+                "gemini-3.1-flash-lite": {"displayName": "Gemini 3.1 Flash Lite"}
+            }
+        });
+        let models = decode_catalog(&catalogue).unwrap();
+        assert_eq!(
+            models.iter().map(|model| model.id.as_str()).collect::<Vec<_>>(),
+            ["gemini-3.1-flash-lite", "gemini-3.8-flash-medium"]
+        );
+    }
 }
