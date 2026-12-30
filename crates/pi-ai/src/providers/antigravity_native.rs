@@ -201,7 +201,7 @@ impl ApiProvider for AntigravityNative {
         // Preserve explicitly required strict tools, but do not impose strict validation just
         // because a tool prefers it.
         let request_context = antigravity_request_context(context);
-        let mut params = match google::build_antigravity_params(model, &request_context, &options) {
+        let mut params = match google::build_params(model, &request_context, &options, false) {
             Ok(params) => params,
             Err(error) => return error_stream(model, StopReason::Error, error),
         };
@@ -349,7 +349,8 @@ fn normalize_antigravity_tool_schemas(request: &mut Value) {
                 declaration.insert("parameters".into(), schema);
             }
             if let Some(schema) = declaration.get_mut("parameters") {
-                *schema = clean_antigravity_schema(schema);
+                let schema = google::convert::sanitize_for_open_api(schema);
+                *schema = clean_antigravity_schema(&schema);
             }
         }
     }
@@ -1020,7 +1021,7 @@ mod tests {
             reasoning: true,
             ..Model::default()
         };
-        let params = google::build_antigravity_params(&model, &context, &StreamOptions::default()).unwrap();
+        let params = google::build_params(&model, &context, &StreamOptions::default(), false).unwrap();
         let (_, mut request) = google::to_wire(&params).unwrap();
         normalize_antigravity_tool_schemas(&mut request);
 
