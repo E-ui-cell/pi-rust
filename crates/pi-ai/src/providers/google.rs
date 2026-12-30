@@ -102,6 +102,25 @@ pub(crate) fn build_params(
     Ok(json!({"model": model.id, "contents": contents, "config": config}))
 }
 
+/// Build the request parameters used by Antigravity Code Assist.
+/// Its FunctionDeclaration field is the Google Schema/OpenAPI `parameters` shape,
+/// not the generic Gemini `parametersJsonSchema` field.
+pub(crate) fn build_antigravity_params(
+    model: &Model,
+    context: &Context,
+    options: &StreamOptions,
+) -> Result<Value, String> {
+    let mut params = build_params(model, context, options, false)?;
+    if !context.tools.is_empty() {
+        let strict = supports_strict_tool_sampling(&model.id);
+        let tools = convert_tools(&context.tools, true, strict)?;
+        if let Some(tools) = tools {
+            params["config"]["tools"] = tools;
+        }
+    }
+    Ok(params)
+}
+
 /// The model id and request body the SDK would send for `params`.
 pub(crate) fn to_wire(params: &Value) -> Result<(String, Value), String> {
     let model = params["model"].as_str().ok_or("model is required and must be a string")?.to_string();
