@@ -346,7 +346,10 @@ fn normalize_antigravity_tool_schemas(request: &mut Value) {
             if let Some(schema) = declaration.remove("parametersJsonSchema")
                 && !declaration.contains_key("parameters")
             {
-                declaration.insert("parameters".into(), clean_antigravity_schema(&schema));
+                declaration.insert("parameters".into(), schema);
+            }
+            if let Some(schema) = declaration.get_mut("parameters") {
+                *schema = clean_antigravity_schema(schema);
             }
         }
     }
@@ -986,6 +989,48 @@ mod tests {
         assert_eq!(declaration["parameters"]["type"], "object");
         assert_eq!(declaration["parameters"]["properties"]["query"]["type"], "string");
         assert_eq!(declaration["parameters"]["properties"]["query"]["nullable"], true);
+        assert!(declaration["parameters"].get("x-mcp-header").is_none());
+        assert!(declaration["parameters"]["properties"]["query"].get("x-internal").is_none());
+    }
+
+    #[test]
+    fn antigravity_builds_native_tool_parameters_schema() {
+        let context = Context {
+            tools: vec![crate::types::Tool::new(
+                "lookup",
+                "Look up a value",
+                json!({
+                    "$schema": "https://json-schema.org/draft/2020-12/schema",
+                    "$defs": {"unused": {"type": "string"}},
+                    "x-mcp-header": true,
+                    "type": "object",
+                    "properties": {
+                        "query": {
+                            "type": ["string", "null"],
+                            "x-internal": "remove"
+                        }
+                    },
+                    "required": ["query"]
+                }),
+            )],
+            ..Context::default()
+        };
+        let model = Model {
+            id: "gemini-3.5-flash-lite".into(),
+            reasoning: true,
+            ..Model::default()
+        };
+        let params = google::build_antigravity_params(&model, &context, &StreamOptions::default()).unwrap();
+        let (_, mut request) = google::to_wire(&params).unwrap();
+        normalize_antigravity_tool_schemas(&mut request);
+
+        let declaration = &request["tools"][0]["functionDeclarations"][0];
+        assert!(declaration.get("parametersJsonSchema").is_none());
+        assert_eq!(declaration["parameters"]["type"], "object");
+        assert_eq!(declaration["parameters"]["properties"]["query"]["type"], "string");
+        assert_eq!(declaration["parameters"]["properties"]["query"]["nullable"], true);
+        assert!(declaration["parameters"].get("$schema").is_none());
+        assert!(declaration["parameters"].get("$defs").is_none());
         assert!(declaration["parameters"].get("x-mcp-header").is_none());
         assert!(declaration["parameters"]["properties"]["query"].get("x-internal").is_none());
     }
