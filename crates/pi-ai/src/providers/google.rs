@@ -187,8 +187,9 @@ where
     spawn_google_inner(model, options, label, prepare, false, false)
 }
 
-/// Antigravity Code Assist streams wrapped Gemini responses from `streamGenerateContent`.
-pub(crate) fn spawn_antigravity_stream<P>(
+/// Antigravity Code Assist returns one wrapped Gemini response from `generateContent`.
+/// Convert that final JSON response into Pi's normal assistant event stream.
+pub(crate) fn spawn_antigravity_response<P>(
     model: &Model,
     options: StreamOptions,
     label: &'static str,
@@ -197,7 +198,7 @@ pub(crate) fn spawn_antigravity_stream<P>(
 where
     P: Future<Output = Result<HttpRequest, String>> + Send + 'static,
 {
-    spawn_google_inner(model, options, label, prepare, true, false)
+    spawn_google_inner(model, options, label, prepare, true, true)
 }
 
 fn spawn_google_inner<P>(
