@@ -201,7 +201,7 @@ impl ApiProvider for AntigravityNative {
         // Preserve explicitly required strict tools, but do not impose strict validation just
         // because a tool prefers it.
         let request_context = antigravity_request_context(context);
-        let mut params = match google::build_params(model, &request_context, &options, false) {
+        let mut params = match google::build_antigravity_params(model, &request_context, &options) {
             Ok(params) => params,
             Err(error) => return error_stream(model, StopReason::Error, error),
         };
