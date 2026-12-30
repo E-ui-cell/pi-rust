@@ -248,13 +248,13 @@ impl ApiProvider for AntigravityNative {
                     "userAgent": "antigravity",
                     "requestType": "agent"
                 });
-                let url = format!("{endpoint}:streamGenerateContent?alt=sse");
+                let url = format!("{endpoint}:generateContent");
                 Ok(HttpRequest {
                     url,
                     headers: antigravity_headers(
                         &token,
                         "application/json",
-                        "text/event-stream",
+                        "application/json",
                         &model,
                         &options,
                     ),
@@ -263,7 +263,7 @@ impl ApiProvider for AntigravityNative {
             }
         };
 
-        google::spawn_antigravity_stream(model, options, "Antigravity", prepare)
+        google::spawn_antigravity_response(model, options, "Antigravity", prepare)
     }
 }
 
@@ -1042,11 +1042,11 @@ mod tests {
 #[cfg(test)]
 mod stream_tests {
     use super::*;
-    use crate::providers::mock_server::{MockResponse, MockServer, collect, frame};
+    use crate::providers::mock_server::{MockResponse, MockServer, collect};
     use crate::types::{Message, StopReason};
 
     #[tokio::test]
-    async fn streams_wrapped_antigravity_response_using_shared_google_normalizer() {
+    async fn handles_wrapped_antigravity_generate_content_response() {
         let wrapped = json!({
             "traceId": "antigravity-trace-1",
             "response": {
@@ -1063,7 +1063,7 @@ mod stream_tests {
         });
         let mut server = MockServer::sequence(vec![
             MockResponse::json(&json!({"cloudaicompanionProject": "consumer-project"})),
-            MockResponse::Sse(vec![frame(None, &wrapped), "data: [DONE]\n\n".into()]),
+            MockResponse::json(&wrapped),
         ])
         .await;
         let model = Model {
@@ -1109,8 +1109,8 @@ mod stream_tests {
         assert_eq!(load.body["metadata"]["ideType"], "ANTIGRAVITY");
 
         let generation = server.request().await;
-        assert_eq!(generation.path, "/v1internal:streamGenerateContent?alt=sse");
-        assert_eq!(generation.headers["accept"], "text/event-stream");
+        assert_eq!(generation.path, "/v1internal:generateContent");
+        assert_eq!(generation.headers["accept"], "application/json");
         assert_eq!(generation.headers["content-type"], "application/json");
         assert!(
             generation.headers["user-agent"].contains("arch=amd64")
