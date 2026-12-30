@@ -181,12 +181,13 @@ fn push_tool_result(model: &Model, result: &ToolResultMessage, needs_ids: bool, 
 }
 
 /// Drop JSON Schema meta declarations, recursing through objects only.
-fn sanitize_for_open_api(schema: &Value) -> Value {
+pub(crate) fn sanitize_for_open_api(schema: &Value) -> Value {
     match schema {
         Value::Object(object) => {
             let entries = object.iter().filter(|(key, _)| !JSON_SCHEMA_META_KEYS.contains(&key.as_str()));
             Value::Object(entries.map(|(key, value)| (key.clone(), sanitize_for_open_api(value))).collect())
         }
+        Value::Array(items) => Value::Array(items.iter().map(sanitize_for_open_api).collect()),
         other => other.clone(),
     }
 }
