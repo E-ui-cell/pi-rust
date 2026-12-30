@@ -349,8 +349,8 @@ fn normalize_antigravity_tool_schemas(request: &mut Value) {
                 declaration.insert("parameters".into(), schema);
             }
             if let Some(schema) = declaration.get_mut("parameters") {
-                let schema = google::convert::sanitize_for_open_api(schema);
-                *schema = clean_antigravity_schema(&schema);
+                let sanitized = google::convert::sanitize_for_open_api(schema);
+                *schema = clean_antigravity_schema(&sanitized);
             }
         }
     }
